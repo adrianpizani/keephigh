@@ -1,0 +1,250 @@
+extends SceneTree
+
+
+func _initialize() -> void:
+	call_deferred("check_steering")
+
+
+func check_steering() -> void:
+	var lab := preload("res://scenes/river_lab.tscn").instantiate()
+	root.add_child(lab)
+	var view = lab.get_node("RiverView")
+	view.set_physics_process(false)
+	var dt := 0.1
+	var passive := Vector2.ZERO
+	for tick in 21:
+		passive = view.water.drift(view, passive, dt)
+	Input.action_press("ui_left")
+	view._physics_process(dt)
+	var left_angle: float = view.heading
+	Input.action_press("ui_right")
+	view._physics_process(dt)
+	var opposite_keys_cancel: bool = view.heading <= left_angle + 0.001
+	Input.action_release("ui_left")
+	for i in 8:
+		view._physics_process(dt)
+	Input.action_release("ui_right")
+	var turning_back: bool = view.heading > left_angle
+	var released_heading: float = view.heading
+	view._physics_process(dt)
+	var overshoots: bool = view.heading > released_heading
+	for i in 10:
+		view._physics_process(dt)
+	var ok: bool = (left_angle < 0 and opposite_keys_cancel and turning_back and overshoots
+		and passive.is_equal_approx(Vector2(view.downstream, view.cross_stream)))
+	if not ok:
+		print("Giro ", left_angle, " cancel ", opposite_keys_cancel, " vuelve ", turning_back, " pasa ", overshoots, " pose ", view.downstream, ",", view.cross_stream, " pasiva ", passive)
+		push_error("El giro no respeta el input relativo o alteró la deriva.")
+	# Tras corregir, el casco queda de costado un instante y luego se alinea despacio.
+	view.downstream = 400.0
+	view.cross_stream = 0.0
+	view.paddle_velocity = Vector2.ZERO
+	view.heading = PI / 2
+	Input.action_press("ui_up")
+	view._physics_process(dt)
+	Input.action_release("ui_up")
+	for i in 4:
+		view._physics_process(dt)
+	var held_lateral := absf(wrapf(view.heading - PI / 2, -PI, PI)) < 0.08
+	ok = ok and held_lateral
+	var flow_heading: float = view.kayak_water(Vector2(view.downstream, view.cross_stream)).angle()
+	for i in 70:
+		view._physics_process(dt)
+	flow_heading = view.kayak_water(Vector2(view.downstream, view.cross_stream)).angle()
+	var aligned := absf(wrapf(view.heading - flow_heading, -PI, PI))
+	aligned = minf(aligned, absf(wrapf(view.heading - flow_heading - PI, -PI, PI)))
+	ok = ok and aligned < 0.35
+	if not held_lateral or aligned >= 0.35:
+		print("Lateral ", held_lateral, " alineado ", aligned, " rumbo ", view.heading)
+	# El primer segundo acelera poco; el pico llega después y a los 4–5 s la velocidad baja.
+	view.downstream = 400.0
+	view.cross_stream = 0.0
+	view.heading = PI / 2
+	view.paddle_velocity = Vector2.ZERO
+	view.hull.paddle_time = 0.0
+	# Sólo la potencia: remando de lado, la orilla llega antes que el pico.
+	Input.action_press("ui_up")
+	for i in 6:
+		view.hull.drive(view, dt, true)
+	var early_speed: float = view.paddle_velocity.length()
+	for i in 24:
+		view.hull.drive(view, dt, true)
+	var peak_speed: float = view.paddle_velocity.length()
+	for i in 36:
+		view.hull.drive(view, dt, true)
+	var cruise_speed: float = view.paddle_velocity.length()
+	Input.action_release("ui_up")
+	ok = ok and early_speed < peak_speed * 0.7 and cruise_speed < peak_speed * 0.85 and peak_speed > view.paddle_speed * 0.8
+	if early_speed >= peak_speed * 0.7 or cruise_speed >= peak_speed * 0.85:
+		print("Remada ", early_speed, " pico ", peak_speed, " crucero ", cruise_speed)
+	for i in 12:
+		view._physics_process(dt)
+	# Mientras rema, el rumbo de costado se conserva.
+	view.downstream = 400.0
+	view.cross_stream = 0.0
+	view.heading = PI / 2
+	Input.action_press("ui_up")
+	for i in 8:
+		view._physics_process(dt)
+	ok = ok and is_equal_approx(view.heading, PI / 2)
+	Input.action_release("ui_up")
+	view.heading = PI / 2
+	var before_paddle := Vector2(view.downstream, view.cross_stream)
+	var unpowered: Vector2 = view.water.step(view, before_paddle, dt)
+	Input.action_press("ui_up")
+	view._physics_process(dt)
+	var paddled: bool = view.cross_stream > unpowered.y and is_equal_approx(view.downstream, unpowered.x)
+	Input.action_release("ui_up")
+	Input.action_press("ui_down")
+	for i in 12:
+		view._physics_process(dt)
+	Input.action_release("ui_down")
+	ok = ok and paddled and view.paddle_velocity.is_zero_approx()
+	Input.action_press("ui_up")
+	for side in [-1, 1]:
+		# Probar el límite de tierra en una orilla despejada, no contra un bloque.
+		view.downstream = 1510
+		view.cross_stream = side * 108
+		view.paddle_velocity = Vector2.ZERO
+		view.heading = side * PI / 2
+		var closest := INF
+		for i in 12:
+			view._physics_process(dt)
+			var edge: float = (view.bank_y(view.NEAR_EDGE) - view.HULL_CLEARANCE if side == 1
+				else view.bank_y(view.FAR_EDGE) + view.HULL_CLEARANCE)
+			var gap: float = side * (edge - view.cross_stream)
+			ok = ok and gap > -0.001
+			closest = minf(closest, absf(gap))
+		ok = ok and closest < 0.001
+	Input.action_release("ui_up")
+	# Entrar remando desde la boca, soltar y salir hacia el centro.
+	ok = ok and view.flow_at(520, view.bank_y_at(520, view.NEAR_EDGE) - 5) < view.current_speed
+	view.downstream = 1095.0
+	view.cross_stream = -110.0
+	view.paddle_velocity = Vector2.ZERO
+	view.heading = -PI / 2
+	Input.action_press("ui_up")
+	for i in 16:
+		view._physics_process(dt)
+	Input.action_release("ui_up")
+	# Al entrar, el retorno gira la proa río arriba. Al soltar, el casco se
+	# acomoda y en el último segundo la bahía debe tenerlo casi quieto.
+	for i in 26:
+		view._physics_process(dt)
+	var settled: float = view.downstream
+	for i in 10:
+		view._physics_process(dt)
+	var held_in_bay: bool = absf(view.downstream - settled) < view.current_speed * 0.1
+	# En el centro de la bahía debe remontar.
+	view.hull.place(1165.0, -172.0, -PI / 2)
+	var furthest: float = view.downstream
+	for i in 36:
+		view._physics_process(dt)
+		furthest = maxf(furthest, view.downstream)
+	var returned_slowly: bool = held_in_bay and furthest - view.downstream > 2.0
+	view.heading = PI / 2
+	Input.action_press("ui_up")
+	for i in 24:
+		view._physics_process(dt)
+	Input.action_release("ui_up")
+	var x_outside: float = view.downstream
+	view._physics_process(dt)
+	ok = ok and returned_slowly and view.downstream - x_outside > view.current_speed * dt * 0.5
+	if not ok:
+		print("Antes de la vuelta: ", returned_slowly, " salida ", view.downstream - x_outside)
+	view.downstream = 0.0
+	view.cross_stream = 0.0
+	view.paddle_velocity = Vector2.ZERO
+	var exit_start: Vector2 = view.river_point(view.BEND_START + view.ARC, 0)
+	var exit_end: Vector2 = view.river_point(view.BEND_START + view.ARC + view.EXIT_RUN, 0)
+	var exit_vector := exit_end - exit_start
+	ok = ok and absf(rad_to_deg(exit_vector.angle()) + 80.0) < 0.1 and exit_vector.length() > 890
+	var right_exit: float = view.RIGHT_START + view.ARC
+	var right_run: Vector2 = view.river_point(right_exit + view.EXIT_RUN, 0) - view.river_point(right_exit, 0)
+	ok = ok and absf(rad_to_deg(right_run.angle()) - 80.0) < 0.1 and right_run.length() > 890
+	# La vena angular no tiene por qué seguir el centro ni terminar la vuelta.
+	# Probar el mismo paso que un flotante en ambas curvas y en la costura.
+	for s: float in [view.BEND_START + 300, view.RIGHT_START + 300, view.REACH_LENGTH - 1]:
+		view.downstream = s
+		view.cross_stream = 0.0
+		var before: Vector2 = view.boat_position()
+		var expected: Vector2 = view.water.step(view, Vector2(s, 0), dt)
+		view._physics_process(dt)
+		ok = ok and absf(view.downstream - fposmod(expected.x, view.REACH_LENGTH)) < 0.002
+		ok = ok and absf(view.cross_stream - expected.y) < 0.002
+		var after: Vector2 = view.boat_position()
+		if expected.x > view.REACH_LENGTH:
+			after += view.river_point(view.REACH_LENGTH, 0)
+		ok = ok and before.distance_to(after) <= view.current_speed * dt + 0.1
+	for rock in view.rocks:
+		var before_rock := ok
+		ok = ok and rock.wake_point(0, -1).is_equal_approx(rock.rim_point(0))
+		ok = ok and rock.wake_point(0, 1).is_equal_approx(rock.rim_point(1))
+		var wider: bool = rock.wake_point(0.8, 1).y - rock.wake_point(0.8, -1).y > rock.wake_point(0.2, 1).y - rock.wake_point(0.2, -1).y
+		ok = ok and wider != rock.flanked
+		var near_drag := 0.0
+		for t: float in [0.1, 0.9]:
+			var edge_point: Vector2 = rock.wake_point(t, rock.coast_side)
+			if rock.bypass_side == 0:
+				var profile = view.NEAR_EDGE if rock.coast_side > 0 else view.FAR_EDGE
+				ok = ok and absf(edge_point.y - view.bank_y_at(edge_point.x, profile) - rock.coast_gap) < 0.001
+			var out_step := Vector2(0, rock.coast_side)
+			var drag: float = absf(rock.entry_drag(edge_point + out_step, edge_point))
+			ok = ok and is_zero_approx(rock.entry_drag(edge_point, edge_point + out_step))
+			if t < 0.5:
+				near_drag = drag
+			else:
+				ok = ok and drag > near_drag and drag < 1
+		# Entrar de costado: hasta en un reparo pequeño queda libre la proa.
+		view.heading = PI / 2
+		var core: Vector2 = rock.wake_point(0.55, 0)
+		view.downstream = core.x
+		view.cross_stream = core.y
+		var bow_held: Vector2 = view.hull.end_hold(view, view.hull.end_world(view, view.hull.BOW))
+		var stern_held: Vector2 = view.hull.end_hold(view, view.hull.end_world(view, -view.hull.STERN))
+		var end_held: bool = absf(bow_held.x - stern_held.x) >= 0.28
+		view._physics_process(dt)
+		# En la estela el centro remonta. Si una punta queda sujeta, el pliegue puede moverlo.
+		ok = ok and (view.downstream < core.x or end_held)
+		if view.downstream >= core.x and not end_held:
+			print("Retorno ", core, " -> ", view.downstream)
+		for p: Vector2 in [rock.wake_point(-0.2, 0), rock.wake_point(0.5, 1.2), rock.wake_point(1.1, 0)]:
+			# Otra roca sí puede abrigar un punto exterior a esta estela.
+			ok = ok and is_zero_approx(rock.shelter(p))
+		view.heading = 0
+		view.downstream = rock.at.x - rock.radius - 65
+		view.cross_stream = rock.at.y
+		var center: Vector2 = view.river_point(rock.at.x, rock.at.y)
+		for tick in 20:
+			view._physics_process(dt)
+			ok = ok and rock.separation(center, view.boat_position(), view.heading).length() < 0.01
+			if rock.separation(center, view.boat_position(), view.heading).length() >= 0.01:
+				print("Contacto ", rock.at, " en ", view.boat_position())
+		if before_rock and not ok:
+			print("Falló la roca en ", rock.at)
+	var left_turn: float = view.BEND_START + view.ARC * 0.6
+	var right_turn: float = view.RIGHT_START + view.ARC * 0.6
+	var straight: float = view.BEND_START + view.ARC + view.EXIT_RUN * 0.5
+	for s: float in [0.0, 1160.0, left_turn, straight, right_turn, view.REACH_LENGTH]:
+		var left: float = view.bank_y_at(s, view.FAR_EDGE)
+		var right: float = view.bank_y_at(s, view.NEAR_EDGE)
+		var band: Vector2 = view.Bed.deep_band(view, s, left, right)
+		var axis := inverse_lerp(left, right, (band.x + band.y) * 0.5)
+		var span := (band.y - band.x) / (right - left)
+		if s == left_turn:
+			ok = ok and axis > 0.75 and span < 0.16
+		elif s == right_turn:
+			ok = ok and axis < 0.25 and span < 0.16
+		elif s == straight:
+			ok = ok and absf(axis - 0.5) < 0.01 and span > 0.2
+		for shore: float in [left, right]:
+			var inner := band.x if shore == left else band.y
+			for fraction: float in [0.0, 0.1, 0.5, 0.53, 0.99]:
+				var depth: float = view.Bed.depth_at(view, s, lerpf(shore, inner, fraction))
+				var level := 0 if fraction == 0 else (1 if fraction < view.Bed.MID_START else 2)
+				ok = ok and is_equal_approx(depth, view.Bed.DEPTH[level])
+		for fraction: float in [0.1, 0.5, 0.9]:
+			ok = ok and is_equal_approx(view.Bed.depth_at(view, s, lerpf(band.x, band.y, fraction)), view.Bed.DEPTH[3])
+	if not ok:
+		push_error("Falló la prueba de controles, deriva, orillas o profundidad.")
+	quit(0 if ok else 1)

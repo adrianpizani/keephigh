@@ -1,0 +1,22 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scenes/craft_study.gd" id="1_study"]
+
+[node name="CraftStudy" type="Node2D"]
+
+[node name="StudyView" type="Node2D" parent="."]
+position = Vector2(560, 320)
+script = ExtResource("1_study")
+
+[node name="StudyCamera" type="Camera2D" parent="StudyView"]
+position = Vector2(0, -6)
+process_callback = 0
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="Title" type="Label" parent="HUD"]
+offset_left = 32.0
+offset_top = 28.0
+offset_right = 980.0
+offset_bottom = 78.0
+text = "Keep High — Estudio del kayak"

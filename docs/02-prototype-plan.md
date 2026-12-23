@@ -52,18 +52,18 @@ Validar el **corazón del juego** antes de sumar logística, campaña o mapas gr
 
 | Componente | Decisión | Notas |
 |------------|----------|-------|
-| **Motor** | Godot 4.x | Acordado; **pendiente instalación** |
-| **Vista** | **2D isométrico** | Punto de partida; algunos elementos podrían ser 3D o 2.5D más adelante — aún no definido |
+| **Motor** | Godot 4.x | Proyecto base verificado con 4.7.2 (Flatpak) |
+| **Vista** | **2D isométrico** | Punto de partida; el kayak y el kayakista son un modelo 3D visto con esa proyección; otros objetos pueden seguir el mismo camino |
 | **Lenguaje** | GDScript | Iteración rápida; C# solo si hace falta |
 | **Física kayak** | `CharacterBody2D` o `RigidBody2D` + fuerzas custom | A evaluar en primera spike |
 | **Agua** | Sistema custom (flow field + zonas) | No hay plugin listo para aguas blancas |
 | **Arte v0** | Placeholders / primitivas / tiles simples | Estilo Zomboid suavizado → más adelante |
 | **Control** | Teclado (PC) | Gamepad en iteración posterior |
 
-### Setup pendiente
+### Setup del proyecto
 
-- [ ] Instalar Godot 4.x (última estable recomendada)
-- [ ] Crear proyecto base Keep High
+- [x] Instalar Godot 4.x
+- [x] Crear proyecto base Keep High y verificar el arranque de la escena principal (ver [README](../README.md))
 - [ ] Confirmar en spike si 2D puro alcanza o hace falta 2.5D para algún elemento (rocas, agua)
 
 ---
@@ -141,9 +141,9 @@ Río inventado para el sandbox. Tramo corto: **2–4 minutos** de descenso.
 
 | Input | Acción |
 |-------|--------|
-| ← / → o A / D | Remar / girar |
-| ↑ o W | Remada fuerte (impulso adelante) |
-| ↓ o S | Frenar / backpaddle (opcional v0) |
+| ← / → | Girar la proa hacia la izquierda / derecha del bote, sin remar |
+| ↑ (mantener) | Remar hacia la proa; el impulso se suma a la corriente y decae al soltar |
+| ↓ | Sin acción: no se incluye remada hacia atrás en esta etapa |
 | *(roll)* | Combinación de teclas — ver abajo |
 
 ### Física mínima
@@ -206,6 +206,80 @@ Decisión diferida hasta que el core de río + kayak funcione.
 | **H4 — Playtest externo** | Alguien que kayakea prueba y da feedback | 🟢 |
 | *H5 — NPC* | *Compañero en el río* | *Post-sandbox* |
 
+### H0 en pruebas cortas
+
+1. **Encuadre (ángulo aprobado):** mantener la proyección isométrica y las orillas como referencia fija.
+2. **Deriva (velocidad base aprobada):** 75 unidades de suelo/s en corriente uniforme. Ajustar según el cauce más adelante.
+3. **Cámara (seguimiento aprobado):** seguir al bote sin girar ni cambiar el zoom, con espacio visible por delante río abajo.
+4. **Controles (remada lista para probar):** orientar la proa hacia una orilla con ← / →. Comparar derivar sin remar con mantener ↑: el bote debería cruzar mientras sigue bajando. Soltar ↑ y observar el regreso progresivo a la deriva.
+5. **Bahías:** se conserva la bahía chica del fondo (arriba a la derecha en pantalla, margen izquierda mirando río abajo). Se retiró la bahía grande de la orilla cercana.
+6. **Primer eddy (listo para probar):** entrar remando en la bahía chica, soltar la remada junto a la espuma y comparar la deriva con la del centro. La corriente se debilita al cruzar la boca y retorna en el interior al 10 % de la velocidad principal (valor de prueba). Salir remando y comprobar que el río vuelve a llevarse el bote. Todavía no hay giro automático del casco ni simulación de obstáculos.
+
+7. **Curvas (listas para probar):** antes del eddy, dejar que la corriente recorra la S sin remar; repetir e intentar cortar la segunda curva con la proa y la remada. Por ahora cambia la dirección del flujo, no su rapidez según la margen. La recta de la bahía sigue siendo la referencia para comparar entradas.
+
+**8 dic 2026 · H0, deriva pasiva:** con **F5 → B → 1**, la amarilla llega a una margen somera y pierde la deriva. Con **T → C** desde esa suelta entra en el eddy largo del primer recodo. En la prueba automática a ×1 quedó unos 79 de 90 segundos dentro de la elipse; la blanca y la rosa pasaron de largo. Próxima lectura en juego: ¿se distinguen la vuelta larga junto a la costa y la boya casi quieta en la orilla? Ver [modelo del río](04-river-model.md).
+
+**9 dic 2026 · H0, reparos en navegación:** el bajo interior ya está activo al abrir la prueba de boyas (**B → T → 1**, sin **C**) y también en el kayak. En la prueba de deriva el casco entró desde aguas arriba, remontó y pudo salir remando. Comparar esa maniobra con la misma entrada en el segundo recodo: ahí interesa sentir la deriva muy lenta sin retorno.
+
+**9 dic 2026 · H0, campo compartido:** «Río navegable» pasa a ser la suelta por defecto. Comparar **F5 → T** (kayak sin remar) con **B → T → 2** (boya blanca). Antes de cualquier contacto, ambos se apartaron juntos unas 7 unidades más que en el control sin bloque. Se conservan los ensayos aislados con **C**. Próxima sesión: pulir la lectura visual sin cambiar esta prueba de deriva.
+
+**10 dic 2026 · H0, casco sin remar:** sin **↑** ni **← / →**, un kayak puesto de costado debería girar hasta quedar a favor de la corriente. Con **↑** el rumbo se mantiene para poder cruzar. La punta retenida por eddy, roca o costa queda para la siguiente prueba.
+
+**10 dic 2026 · H0, pliegue:** sin remar ni girar, si la proa o la popa queda sujeta por un eddy, una estela, una roca o la costa, la corriente debería arrastrar la otra punta y plegar el casco sobre el flujo. En agua libre, sin esa retención, sigue alineándose con la corriente.
+
+**10 dic 2026 · H0, rumbo de costado:** después de remar o girar, el kayak debería quedar un instante con el rumbo que se le dio, incluso de costado. Recién entonces la corriente lo alinea, y lo hace despacio.
+
+**10 dic 2026 · H0, pico de remada:** al mantener **↑**, el primer segundo debería acelerar despacio. Después la velocidad sube hasta un pico y, si se sigue remando, a los 4 o 5 segundos baja.
+
+**10 dic 2026 · H0, giro impreciso:** un toque de **← / →** no debería corregir el rumbo al milímetro. El bote sigue girando un poco al soltar, puede pasarse, y enderezar cuesta. La corriente y la turbulencia harán esto más difícil después.
+
+**21 dic 2026 · H0, kayak animado:** el modelo 3D reemplaza al dibujo por polígonos en el río y en el estudio. Para repetirlo: **F5**, mantener **↑** y soltar. La remada debería seguir el ritmo de la potencia y volver a la deriva al soltar; la física no cambió. En las pruebas automáticas la animación acompaña la fase de la remada. Todavía no probado jugando: si remada y deriva se distinguen a la escala del río. Al volver, empezar por esa lectura y elegir la siguiente instancia del [catálogo](06-character.md#catálogo).
+
+**22 dic 2026 · H0, barrido:** al girar sin remar, el kayakista barre con la hoja del lado contrario. Para repetirlo: **F5**, mantener **←** y después **→**; probar también toques cortos y **↑** a mitad de un giro. La física del giro no cambió. Todavía no probado jugando: si el arco se lee a la escala del río y si los toques cortos se ven cortados.
+
+**22 dic 2026 · H0, modelo refinado:** el bote y el kayakista se rehicieron según `docs/reference`, más saturados y con el kayakista a escala del bote. Las cuatro animaciones se ajustaron a las medidas nuevas; la física no cambió. Para repetirlo: **F5**, remar y girar; **E** para verlo de cerca. Todavía no probado jugando: si la silueta y la pala se leen mejor a la escala del río.
+
+**Prueba de encuadre:** la primera versión se leyó como vista cenital: girar el cauce en pantalla no mostraba altura. La segunda, validada por Adrian, proyecta el suelo en dos ejes a 30° y muestra la cara de la barranca y el lateral del casco.
+
+---
+
+## Física del bote: etapas hasta el vuelco
+
+Acordado el 22 dic 2026. Una etapa por vez, cada una con su pregunta. Las animaciones nuevas esperan hasta el vuelco.
+
+**Criterio general:** maniobras reales con castigo suave. Un error saca al bote de la línea, sin frenarlo en seco. Se puede endurecer más adelante.
+
+| Etapa | Qué cambia | Pregunta que responde |
+|-------|------------|-----------------------|
+| **1. Corriente en el casco** ← *lista para probar* | Proa y popa sienten su propia agua y el casco gira al cruzar una *eddyline*. La remada alcanza para ferry y agua suave | ¿Al cruzar una *eddyline* la corriente me gira la proa? |
+| 2. Rocas | El choque depende del ángulo, la velocidad y la punta que toca: resbalar, girar alrededor o quedar atravesado. Hoy frena y separa, sin girar el bote | ¿Puedo predecir qué va a pasar antes de chocar? |
+| 3. Costa | Contacto con la forma real del bote, roce y poca profundidad. Hoy es un límite a distancia fija del centro | ¿Puedo arrimarme, apoyarme y salir? |
+| 4. Remada y agua | Girar cuesta más también por la turbulencia y cada palada empuja en su momento | ¿Siento que remo contra algo? |
+| 5. Olas y remolino | Los elementos del tramo que más desestabilizan | ¿Los reconozco antes de entrar? |
+| 6. Inclinación | La física calcula cuánto se inclina el casco. Todavía no vuelca | ¿Veo venir el vuelco? |
+| 7. Vuelco y roll (H2) | Vuelven las animaciones: apoyo, vuelco y roll | ¿Es tensión y habilidad, no frustración? |
+
+### Pruebas fijas
+
+Se repiten al cerrar cada etapa. Si una deja de salir, la etapa no está lista.
+
+- **Entrar y salir de un eddy.** Entrar remando con ángulo a la terraza interior del primer giro grande, soltar, quedar en el agua calma y volver a la corriente. Al entrar, el eddy debería retener la proa mientras la corriente empuja la popa; al salir, la corriente debería llevarse la proa río abajo.
+- **Cruzar en ferry.** En la recta del bloque central (**T**), apuntar la proa río arriba y en ángulo, y remar. El bote debería pasar de una orilla a la otra bajando mucho menos que a la deriva. Con demasiado ángulo, se baja más. En agua suave, cerca de la orilla, se debería poder remontar despacio.
+
+**22 dic 2026 · Etapa 1.** Antes del cambio, jugado por Adrian: la corriente no giraba la proa y el ferry no salía. Pidió que el arrastre al salir de un eddy sea mucho más fuerte a 90° que a 45° y casi nulo con poco ángulo, y que en agua suave se pueda remontar levemente. Medido sin rocas, antes → después:
+
+| Maniobra | Antes | Después |
+|----------|-------|---------|
+| Salir del eddy a 20° / 45° / 90°: giro de la proa | 0° / 0° / 0° | 0° / 22° / 71° |
+| Entrar al eddy a 90°: giro de la proa río arriba | 0° | 13° |
+| Ferry a 30°, cruzando 100 unidades: cuánto baja | 218 | 72 |
+| Remontar 8 s en agua suave | retrocede 50 | avanza 73 |
+| Remontar 8 s en la vena | retrocede 167 | retrocede 43 |
+
+**23 dic 2026 · Esfuerzo del giro.** Pedido de Adrian al jugar: girar hacia río arriba tiene que costar bastante más que hacia río abajo, con el lado difícil invertido en algún punto del giro. Ahora los primeros 25° contra la corriente tardan entre 2 y 3 veces más que a favor; antes tardaban lo mismo. De paso se corrigió un error de la etapa 1: el casco también se torcía donde la vena cambia de rumbo, sin eddyline. Falta sentirlo jugando.
+
+`tests/current_on_hull.gd` repite estas maniobras. Todavía no probado jugando. Al volver, empezar por sentir la salida del eddy a 45° y a 90°. La desestabilización al entrar queda anotada para la etapa 6.
+
 ---
 
 ## Criterios de "prototipo listo"
@@ -235,3 +309,7 @@ El sandbox está listo para pasar a **Fase 2 (expandir río)** cuando:
 | 2026-09-02 | **Layout del tramo** acordado (put-in → put-out con remolín). |
 | 2026-09-02 | **NPC fuera del sandbox** — foco en personaje + físicas del río. |
 | 2026-09-02 | Godot pendiente de instalación. |
+| 2026-12-22 | **Física antes que animaciones:** no se suman animaciones hasta el vuelco. |
+| 2026-12-22 | **Exigencia:** maniobras reales con castigo suave. |
+| 2026-12-22 | **Pruebas fijas:** entrar y salir de un eddy, y cruzar en ferry. |
+| 2026-12-22 | **Inclinación** como etapa propia, antes del vuelco. |

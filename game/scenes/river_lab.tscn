@@ -1,0 +1,24 @@
+[gd_scene format=3 uid="uid://delw8x2scpnwx"]
+
+[ext_resource type="Script" uid="uid://v5jyhv1cmwxs" path="res://scenes/river_view.gd" id="1_view"]
+
+[node name="RiverLab" type="Node2D" unique_id=1029162748]
+position = Vector2(0, 1)
+
+[node name="RiverView" type="Node2D" parent="." unique_id=640638668]
+position = Vector2(498, 273)
+script = ExtResource("1_view")
+
+[node name="FollowCamera" type="Camera2D" parent="RiverView" unique_id=1357031619]
+position = Vector2(78, 51)
+process_callback = 0
+
+[node name="HUD" type="CanvasLayer" parent="." unique_id=1251449626]
+
+[node name="Title" type="Label" parent="HUD" unique_id=1874633997]
+offset_left = 32.0
+offset_top = 33.0
+offset_right = 279.0
+offset_bottom = 56.0
+text = "Keep High — Laboratorio del río"
+metadata/_edit_use_anchors_ = true
