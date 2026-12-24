@@ -7,6 +7,14 @@ extends Node2D
 @export_range(0.02, 0.25, 0.01) var eddy_return_ratio := 0.10
 @export_range(30.0, 240.0, 5.0) var turn_degrees_per_second := 100.0
 @export_range(20.0, 150.0, 5.0) var paddle_speed := 84.0
+## Transparencia del agua: 0 turbia, no se ve el fondo; 1, la más clara.
+@export_range(0.0, 1.0, 0.05) var water_clarity := 1.0:
+	set(value):
+		water_clarity = value
+		if surface_layer:
+			surface_layer.bed = Bed.build(self, water_clarity)
+			surface_layer.place_bases(self)
+			queue_redraw()
 const BEND_START := 1720.0
 const RADIUS := 520.0
 const ANGLE := 80.0 * PI / 180.0
@@ -33,7 +41,8 @@ const Field := preload("res://scenes/river_current.gd")
 var water: Field
 var discharge_index := 0
 var boulder := Rock.new(Vector2(1540, 0), 35, false, 1)
-var bed_mesh: ArrayMesh
+const Surface := preload("res://scenes/river_surface.gd")
+var surface_layer: Surface
 var rocks: Array[Rock] = [
 	Rock.new(Vector2(90, 52), 8),
 	Rock.new(Vector2(155, -64), 15, true),
@@ -45,9 +54,9 @@ var rocks: Array[Rock] = [
 	Rock.new(Vector2(1410, -77), 38),
 	Rock.new(Vector2(1448, -127), 12, true),
 ]
-var return_travel := 0.0
 const Hull := preload("res://scenes/river_hull.gd")
 const Craft := preload("res://scenes/river_craft.gd")
+var shore_stones: Array[Rock] = []
 var hull := Hull.new()
 var craft := Craft.new()
 const Model := preload("res://scenes/craft_model.gd")
@@ -72,7 +81,6 @@ var heading: float:
 		return hull.heading
 	set(value):
 		hull.heading = value
-var foam_offset := 0.0
 @onready var camera: Camera2D = $FollowCamera
 @onready var look_ahead: Vector2 = camera.position
 const Probe := preload("res://scenes/current_probe.gd")
@@ -81,6 +89,8 @@ var bends: BendWater
 const Streaks := preload("res://scenes/surface_streaks.gd")
 const BUOY_COLORS := [Color("#ffc45c"), Color.WHITE, Color("#ff84a9")]
 var probe: Probe
+const Footing := preload("res://scenes/river_footing.gd")
+var footing: Footing # Sólo mientras se mira la proyección sobre el lecho.
 var streaks: Streaks
 
 
@@ -118,6 +128,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		get_tree().change_scene_to_file.call_deferred("res://scenes/craft_study.tscn")
 		return
+	elif not probe and event.keycode == KEY_L:
+		footing = null if footing else Footing.new()
+		show_navigation_title()
+	elif not probe and event.keycode == KEY_G:
+		# Alterna la largada antes de la cara ancha y antes de la diagonal.
+		var diagonal: bool = downstream > 2430 and downstream < 2900
+		hull.place(2900.0 if diagonal else 2430.0, -10.0 if diagonal else 25.0, bend_angle(2900.0))
+		camera.position = iso(boat_position(), 0) + look_ahead
 	elif not probe and event.keycode == KEY_T:
 		# Misma suelta corta que la boya central, con el casco sin impulso.
 		downstream = short_release()
@@ -129,12 +147,15 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if event.keycode not in [KEY_1, KEY_2, KEY_3]:
 		streaks.reset(self)
+		surface_layer.refresh(self)
 	get_viewport().set_input_as_handled()
 	queue_redraw()
 
 
 func _ready() -> void:
-	bed_mesh = Bed.build(self)
+	surface_layer = Surface.new()
+	surface_layer.bed = Bed.build(self, water_clarity)
+	add_child(surface_layer)
 	rocks.append(boulder)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7139 # Repetir la misma bajada para comparar las formas.
@@ -144,6 +165,30 @@ func _ready() -> void:
 		rocks.append(Rock.new(Vector2(s, side * rng.randf_range(78, 111)),
 			rng.randf_range(13, 36), rng.randf() < 0.5))
 		s += rng.randf_range(180, 680)
+	scatter_rocks()
+	# Cada roca con su silueta. Las diagonales llevan el agua hacia el canal y las
+	# piedritas son redondas. El bloque central también: no debe frenar la vena.
+	var kinds := ["diagonal", "ancha", "cuña", "larga", "redonda"]
+	var next_kind := 0
+	for rock in rocks:
+		if rock == boulder or rock.radius < 12.0:
+			rock.take_shape("redonda")
+			continue
+		rock.take_shape(kinds[next_kind % kinds.size()], rock.at.y > 0.0)
+		next_kind += 1
+	# Recta larga: una cara ancha de frente y otra en diagonal, para probar la
+	# almohada y el slide. El contorno es el que se ve, se choca y mueve el agua.
+	for test_rock: Array in [
+		[Vector2(2620, 15), [Vector2(-20, -56), Vector2(-24, 50), Vector2(-8, 60), Vector2(20, 34), Vector2(24, -30), Vector2(4, -60)]],
+		[Vector2(3060, -10), [Vector2(-62, -26), Vector2(42, 40), Vector2(52, 28), Vector2(10, -26), Vector2(-48, -40)]],
+	]:
+		var rock := Rock.new(test_rock[0], 1.0)
+		rock.set_outline(PackedVector2Array(test_rock[1]))
+		rocks.append(rock)
+	for rock in rocks:
+		rock.turn = base_velocity(rock.at.x, rock.at.y).angle()
+	for rock in rocks:
+		settle(rock)
 	for rock in rocks:
 		var left := absf(rock.at.y - bank_y_at(rock.at.x, FAR_EDGE))
 		var right := absf(rock.at.y - bank_y_at(rock.at.x, NEAR_EDGE))
@@ -154,6 +199,7 @@ func _ready() -> void:
 			if absf(gap.x) < span and absf(gap.x) < absf(gap.y) and absf(gap.y) < span * 1.8:
 				rock.flanked = true
 				break
+	surface_layer.place_bases(self)
 	if not Engine.is_editor_hint():
 		model = Model.new()
 		add_child(model)
@@ -162,7 +208,89 @@ func _ready() -> void:
 		water.configure(self, rocks, bends, true)
 		streaks = Streaks.new()
 		streaks.reset(self)
+		surface_layer.refresh(self)
 		show_navigation_title()
+
+
+# Más rocas sobre las terrazas, algunas de a dos, y piedras en las orillas. La
+# franja profunda queda libre: es la línea que conviene seguir. Las piedras de
+# orilla son sólo dibujo; el casco no llega hasta ellas.
+func scatter_rocks() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2412
+	var s := BEND_START + 90.0
+	while s < REACH_LENGTH - 260:
+		s += rng.randf_range(70, 190)
+		var side := -1.0 if rng.randf() < 0.5 else 1.0
+		var radius := lerpf(10, 31, pow(rng.randf(), 1.6))
+		var bank := bank_y_at(s, FAR_EDGE if side < 0 else NEAR_EDGE)
+		var band: Vector2 = Bed.deep_band(self, s, bank_y_at(s, FAR_EDGE), bank_y_at(s, NEAR_EDGE))
+		var room := side * (bank - (band.x if side < 0 else band.y))
+		var smooth := rng.randf() < 0.5
+		var away := rng.randf_range(50, maxf(51, room - radius - 20))
+		# El interior de los dos giros grandes guarda su eddy y su agua lenta.
+		var inside := (s < BEND_START + ARC + 60 and side < 0) or (absf(s - RIGHT_START - ARC * 0.5) < ARC * 0.6 and side > 0)
+		var at := Vector2(s, bank - side * away)
+		if inside or room < radius + 75 or not clear_of_rocks(at, radius + 85):
+			continue
+		rocks.append(Rock.new(at, radius, smooth))
+		if radius > 15 and rng.randf() < 0.6:
+			var small := radius * rng.randf_range(0.4, 0.6)
+			var offset := Vector2(rng.randf_range(0.2, 0.8), side).normalized() * (radius + small) * 0.95
+			rocks.append(Rock.new(at + offset, small, not smooth))
+	for side: float in [-1.0, 1.0]:
+		s = 20.0
+		while s < REACH_LENGTH - 20:
+			var radius := lerpf(4, 14, pow(rng.randf(), 1.5))
+			var at := Vector2(s, bank_y_at(s, FAR_EDGE if side < 0 else NEAR_EDGE) - side * radius * rng.randf_range(0.3, 1.0))
+			# Donde la barranca lejana queda de espaldas a la cámara, tapa su orilla.
+			var bank_ahead := river_point(s + 8, bank_y_at(s + 8, FAR_EDGE)) - river_point(s, bank_y_at(s, FAR_EDGE))
+			var hidden := side < 0 and iso(bank_ahead.normalized(), 0).x < 0.1
+			# Donde el canal pasa pegado a la costa caería como un poste.
+			var steep: bool = Bed.depth_at(self, s, at.y - side * (radius + 6)) > Bed.DEPTH[1]
+			if not hidden and not steep and clear_of_rocks(at, radius + 6):
+				var stone := Rock.new(at, radius, rng.randf() < 0.6)
+				stone.take_shape(["redonda", "ancha", "larga", "cuña"][rng.randi() % 4], rng.randf() < 0.5)
+				stone.turn = rng.randf_range(-PI, PI)
+				shore_stones.append(stone)
+			s += rng.randf_range(10, 34) if rng.randf() < 0.6 else rng.randf_range(60, 150)
+	shore_stones.sort_custom(func(a, b): return iso(river_point(a.at.x, a.at.y), 0).y < iso(river_point(b.at.x, b.at.y), 0).y)
+
+
+# Una piedra chica a caballo de dos terrazas parece calzada en un escalón: se
+# corre lo mínimo hacia un costado para que su contorno quede sobre una sola.
+func settle(rock: Rock) -> void:
+	if rock.radius > 20.0 or resting_levels(rock, 0.0).size() == 1:
+		return
+	for shift in range(2, 31, 2):
+		for side: float in [signf(rock.at.y), -signf(rock.at.y)]:
+			var levels := resting_levels(rock, side * shift)
+			# Tampoco a la franja profunda, que es la línea libre, ni a tierra.
+			if levels.size() != 1 or levels.has(Bed.DEPTH[-1]) or levels.has(0.0):
+				continue
+			var moved := rock.at + Vector2(0, side * shift)
+			var free := true
+			for other in rocks:
+				if other != rock and other.at.distance_to(moved) < minf(other.at.distance_to(rock.at), other.radius + rock.radius):
+					free = false
+			if free:
+				rock.at = moved
+				return
+
+
+func resting_levels(rock: Rock, shift: float) -> Dictionary:
+	var levels := {}
+	for p in rock.outline:
+		var spot := rock.at + Vector2(0, shift) + river_rate(rock.at, p.rotated(rock.turn))
+		levels[Bed.depth_at(self, spot.x, spot.y)] = true
+	return levels
+
+
+func clear_of_rocks(at: Vector2, margin: float) -> bool:
+	for rock in rocks:
+		if rock.at.distance_to(at) < rock.radius + margin:
+			return false
+	return true
 
 
 func short_release() -> float:
@@ -189,8 +317,19 @@ func bay_shelter(p: Vector2) -> float:
 	return smoothstep(1030, 1120, p.x) * (1 - smoothstep(1210, 1300, p.x)) * smoothstep(125, 164, -p.y)
 
 
+# La boca de la bahía, para dibujar dónde empieza su reparo.
+func bay_line(p: Vector2) -> Dictionary:
+	return {
+		"distance": p.y + 145.0,
+		"strength": smoothstep(1050, 1110, p.x) * (1 - smoothstep(1220, 1280, p.x)),
+		"along": Vector2.RIGHT,
+	}
+
+
 func show_navigation_title() -> void:
-	$"../HUD/Title".text = "Keep High — Laboratorio del río · Q caudal ×%.2f · T suelta corta" % Field.DISCHARGE[discharge_index]
+	$"../HUD/Title".text = "Keep High — Laboratorio del río · Q caudal ×%.2f · T suelta corta · G rocas de prueba · L apoyo en el lecho" % Field.DISCHARGE[discharge_index]
+	if footing:
+		$"../HUD/Title".text += "\nHuella: amarillo, fondo somero · naranja, medio · rosa, profundo"
 
 
 # Sin remo ni inercia: el dibujo sólo consulta el agua del modo que se ve.
@@ -218,9 +357,8 @@ func river_rate(p: Vector2, v: Vector2) -> Vector2:
 func _physics_process(delta: float) -> void:
 	if Engine.is_editor_hint():
 		return
+	surface_layer.advance(self, delta)
 	streaks.advance(self, delta, probe.buoys[probe.followed].x if probe else downstream)
-	foam_offset = fposmod(foam_offset + flow_at(1160, -174) * delta, 60.0)
-	return_travel += current_speed * Field.DISCHARGE[discharge_index] * eddy_return_ratio * delta
 	if probe:
 		probe.advance(self, delta)
 		var watched := probe.buoys[probe.followed]
@@ -337,33 +475,14 @@ func _draw() -> void:
 	var far_bank := PackedVector2Array()
 	var near_bank := PackedVector2Array()
 	var visible_rocks: Array = rocks if not probe else ([] if probe.uniform else probe.field.rocks)
-	# Fondo, roca sumergida, espuma y finalmente objetos emergidos.
-	if bed_mesh:
-		for reach in range(-1, 2):
-			var origin := reach * river_point(REACH_LENGTH, 0)
-			draw_mesh(bed_mesh, null, Transform2D(0.0, iso(origin, 0)))
-		for reach in range(-1, 2):
-			var origin := reach * river_point(REACH_LENGTH, 0)
-			if probe and reach != 0:
-				continue
-			for rock: Rock in visible_rocks:
-				if rock_visible(rock, origin):
-					rock.draw_submerged(self, origin)
+	# El fondo, lo hundido de las rocas y la piel del agua ya están debajo
+	# (surface_layer). Acá siguen los objetos emergidos.
+	# La corriente y los reparos se leen en la piel del agua. Los trazos blancos
+	# quedan sólo en el ensayo de boyas, donde sirven para medir.
+	if probe:
+		streaks.draw(self, Vector2.ZERO)
 	for reach in range(-1, 2):
 		var origin := reach * river_point(REACH_LENGTH, 0)
-		if streaks and (not probe or reach == 0):
-			streaks.draw(self, origin)
-		if not probe or reach == 0:
-			for rock: Rock in visible_rocks:
-				if rock_visible(rock, origin):
-					rock.draw_water(self, origin, return_travel)
-		# Espuma tenue en el núcleo: se mueve con el mismo retorno que el bote.
-		var show_bay := not probe or (not probe.uniform and probe.field.bay.is_valid() and reach == 0)
-		for i in (4 if show_bay else 0):
-			var phase := fposmod(foam_offset + 15.0 * i, 60.0)
-			var p := iso(origin + Vector2(1130 + phase, -168 - (i % 3) * 4), 0)
-			var alpha := 0.5 * sin(PI * phase / 60.0)
-			draw_line(p, p + iso(Vector2(8, 0), 0), Color(0.8, 0.94, 0.91, alpha), 2, true)
 		append_bank(far_bank, FAR_EDGE, origin)
 		append_bank(near_bank, NEAR_EDGE, origin)
 	var land := PackedVector2Array([Vector2(far_bank[0].x, -10000), Vector2(far_bank[-1].x, -10000)])
@@ -396,6 +515,12 @@ func _draw() -> void:
 		draw_rocks_by_depth(false)
 		draw_boat()
 		draw_rocks_by_depth(true)
+		if footing:
+			for reach in range(-1, 2):
+				var origin := reach * river_point(REACH_LENGTH, 0)
+				for rock in rocks:
+					if rock_visible(rock, origin):
+						footing.draw(self, rock, origin)
 
 	for i in range(near_bank.size() - 1):
 		if iso(near_bank[i + 1] - near_bank[i], 0).x < -0.001:
@@ -414,12 +539,12 @@ func draw_boat() -> void:
 func draw_rocks_by_depth(in_front: bool) -> void:
 	for reach in range(-1, 2):
 		var origin := reach * river_point(REACH_LENGTH, 0)
-		for rock in rocks:
+		for rock in shore_stones + rocks:
 			if not rock_visible(rock, origin):
 				continue
 			var center := origin + river_point(rock.at.x, rock.at.y)
 			if (iso(center, 0).y > iso(boat_position(), 0).y) == in_front:
-				rock.draw_body(self, origin)
+				rock.draw_body(self, origin, Color(1, 1, 1, 0.4) if footing else Color.WHITE)
 
 
 func rock_visible(rock: Rock, origin: Vector2) -> bool:

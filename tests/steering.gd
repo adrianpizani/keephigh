@@ -48,7 +48,9 @@ func check_steering() -> void:
 	var held_lateral := absf(wrapf(view.heading - PI / 2, -PI, PI)) < 0.08
 	ok = ok and held_lateral
 	var flow_heading: float = view.kayak_water(Vector2(view.downstream, view.cross_stream)).angle()
-	for i in 70:
+	# Medir antes de la unión de s = 700: ahí el agua cambia de rumbo y el casco
+	# todavía no tuvo tiempo de acomodarse.
+	for i in 57:
 		view._physics_process(dt)
 	flow_heading = view.kayak_water(Vector2(view.downstream, view.cross_stream)).angle()
 	var aligned := absf(wrapf(view.heading - flow_heading, -PI, PI))
@@ -178,8 +180,8 @@ func check_steering() -> void:
 		ok = ok and before.distance_to(after) <= view.current_speed * dt + 0.1
 	for rock in view.rocks:
 		var before_rock := ok
-		ok = ok and rock.wake_point(0, -1).is_equal_approx(rock.rim_point(0))
-		ok = ok and rock.wake_point(0, 1).is_equal_approx(rock.rim_point(1))
+		ok = ok and rock.wake_point(0, -1).is_equal_approx(rock.at + Vector2(rock.shoulder_x, rock.shoulders.x))
+		ok = ok and rock.wake_point(0, 1).is_equal_approx(rock.at + Vector2(rock.shoulder_x, rock.shoulders.y))
 		var wider: bool = rock.wake_point(0.8, 1).y - rock.wake_point(0.8, -1).y > rock.wake_point(0.2, 1).y - rock.wake_point(0.2, -1).y
 		ok = ok and wider != rock.flanked
 		var near_drag := 0.0
@@ -205,8 +207,11 @@ func check_steering() -> void:
 		var end_held: bool = absf(bow_held.x - stern_held.x) >= 0.28
 		view._physics_process(dt)
 		# En la estela el centro remonta. Si una punta queda sujeta, el pliegue puede moverlo.
-		ok = ok and (view.downstream < core.x or end_held)
-		if view.downstream >= core.x and not end_held:
+		# Una estela más angosta que el casco no puede sostenerlo; el agua sí remonta en todas.
+		var too_thin: bool = rock.wake_point(0.55, 1).y - rock.wake_point(0.55, -1).y < 8.0
+		ok = ok and view.water.velocity(view, core.x, core.y).dot(view.base_velocity(core.x, core.y)) < 0
+		ok = ok and (view.downstream < core.x or end_held or too_thin)
+		if view.downstream >= core.x and not end_held and not too_thin:
 			print("Retorno ", core, " -> ", view.downstream)
 		for p: Vector2 in [rock.wake_point(-0.2, 0), rock.wake_point(0.5, 1.2), rock.wake_point(1.1, 0)]:
 			# Otra roca sí puede abrigar un punto exterior a esta estela.

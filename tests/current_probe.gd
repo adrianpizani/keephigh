@@ -111,7 +111,7 @@ func check_probe() -> void:
 				ok = ok and p.y >= view.bank_y_at(p.x, view.FAR_EDGE) and p.y <= view.bank_y_at(p.x, view.NEAR_EDGE)
 				for rock in view.rocks:
 					if absf(rock.at.x - p.x) < 100:
-						ok = ok and view.river_point(p.x, p.y).distance_to(view.river_point(rock.at.x, rock.at.y)) >= rock.radius + 4.99
+						ok = ok and rock.contact(view.river_point(p.x, p.y) - view.river_point(rock.at.x, rock.at.y))[0] >= 4.98
 	print("Río navegable ×1, posiciones y lecturas: ", view.probe.buoys, " ", [view.probe.reading(view, 0), view.probe.reading(view, 1), view.probe.reading(view, 2)])
 	ok = ok and view.probe.reading(view, 0) == "casi quieta"
 	key(view, KEY_T)
@@ -143,8 +143,9 @@ func check_probe() -> void:
 	var fast: Vector2 = field.velocity(view, s, center_y)
 	var slow: Vector2 = field.velocity(view, s, view.bank_y_at(s, view.FAR_EDGE) + 2)
 	var impact: float = field.sections[field.impacts[0]]
-	var inbound: Vector2 = field.velocity(view, impact - 1, 0)
-	var outbound: Vector2 = field.velocity(view, impact + 1, 0)
+	# La vena dobla en el impacto, pero repartida: nunca en un solo paso.
+	var inbound: Vector2 = field.velocity(view, impact - field.TURN_BLEND, 0)
+	var outbound: Vector2 = field.velocity(view, impact + field.TURN_BLEND, 0)
 	ok = ok and fast.length() > slow.length() and absf(inbound.angle_to(outbound)) > 0.3
 	for i in 2000:
 		view._physics_process(1.0 / 60)
@@ -214,7 +215,7 @@ func check_probe() -> void:
 				var pos: Vector2 = view.probe.buoys[j]
 				remounted = remounted or (pos.x < last[j].x and view.probe.residence[j] > 3)
 				if variant == probe.Case.BOULDER:
-					ok = ok and pos.distance_to(view.boulder.at) >= view.boulder.radius + 4.99
+					ok = ok and view.boulder.contact(view.river_point(pos.x, pos.y) - view.river_point(view.boulder.at.x, view.boulder.at.y))[0] >= 4.98
 		print(probe.LABELS[variant], " llegadas: ", view.probe.arrivals, " permanencia: ", view.probe.residence)
 		ok = ok and Array(view.probe.arrivals).max() > 0
 		if variant == probe.Case.BOULDER:

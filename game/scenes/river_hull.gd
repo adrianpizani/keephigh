@@ -47,6 +47,9 @@ const SHEAR_TIME := 0.18
 const BOW := 36.0
 const STERN := 32.0
 const TIP_RADIUS := 11.0
+# Franja antes del límite de la costa donde el casco pierde el avance hacia ella.
+const SHORE_BRAKE := 14.0
+const SHORE_TOUCH := 0.2 # Parte del avance que conserva, para llegar a tocarla.
 
 
 func position(view) -> Vector2:
@@ -196,7 +199,7 @@ func rock_hold(view, world: Vector2) -> float:
 	var hold := 0.0
 	for rock in view.rocks:
 		var center: Vector2 = view.river_point(rock.at.x, rock.at.y)
-		var gap: float = world.distance_to(center) - float(rock.radius) - TIP_RADIUS
+		var gap: float = float(rock.contact(world - center)[0]) - TIP_RADIUS
 		hold = maxf(hold, 1.0 - smoothstep(0.0, 5.0, gap))
 	return hold
 
@@ -307,9 +310,25 @@ func drive(view, delta: float, paddling: bool) -> void:
 
 
 func drift(view, delta: float) -> void:
-	var next: Vector2 = view.water.step(view, Vector2(downstream, cross_stream), delta, paddle_velocity)
+	var here := Vector2(downstream, cross_stream)
+	var next: Vector2 = view.water.step(view, here, delta, paddle_velocity)
+	next.y += shore_brake(view, here, next)
 	downstream = fposmod(next.x, view.REACH_LENGTH)
 	cross_stream = next.y
+
+
+# La costa frena de a poco sólo lo que acerca el casco a ella; alejarse o ir
+# paralelo no cuesta nada. keep_in_channel queda como último límite.
+func shore_brake(view, here: Vector2, next: Vector2) -> float:
+	var push := 0.0
+	for side: float in [-1.0, 1.0]:
+		var edge: Array = view.FAR_EDGE if side < 0.0 else view.NEAR_EDGE
+		var gap: float = side * (view.bank_y_at(here.x, edge) - here.y) - view.HULL_CLEARANCE
+		var next_gap: float = side * (view.bank_y_at(next.x, edge) - next.y) - view.HULL_CLEARANCE
+		var closing := gap - next_gap
+		if closing > 0.0 and gap < SHORE_BRAKE:
+			push -= side * closing * (1.0 - clampf(gap / SHORE_BRAKE, SHORE_TOUCH, 1.0))
+	return push
 
 
 func cross_wakes(view, last_pose: Vector3) -> void:

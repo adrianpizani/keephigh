@@ -33,8 +33,9 @@ func check_bends() -> void:
 	ok = ok and residence > 50
 	# La entrada a la deriva ya no depende de que el casco siga de frente y roce una roca.
 	# En la franja que remonta, el casco sin remar sigue retrocediendo.
-	view.downstream = 2238.7
-	view.cross_stream = -87.6
+	# Lejos de la roca de s = 2306, que desvía el agua lenta que tiene cerca.
+	view.downstream = 2180.0
+	view.cross_stream = view.bank_y(view.FAR_EDGE) + 64.0
 	view.heading = PI / 2
 	view.paddle_velocity = Vector2.ZERO
 	var held := 0.0

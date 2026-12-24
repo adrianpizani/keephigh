@@ -4,47 +4,187 @@ extends RefCounted
 # Posición en el río (distancia, margen) y radio a nivel del agua.
 var at: Vector2
 var radius: float
-var pointed: bool
+var rounded: bool # Canto rodado; si no, facetada.
+const Solid := preload("res://scenes/river_rock_solid.gd")
+var solid: Solid
+var body: ArrayMesh
 var flanked := false
 var coast_side := 1.0
 var coast_at: Callable
 var coast_gap := 0.0
 # Dato del mapa: 0 sólo crea estela; ±1 indica por dónde pasa la vena.
 var bypass_side: int
+# Contorno a nivel del agua, alrededor de `at`. Hoy es un heptágono; un modelo
+# más realista sólo tiene que traer el suyo y la estela sale de su forma.
+var outline := PackedVector2Array()
+# Hombros: hasta dónde llega la roca hacia cada margen (x: izquierda, y: derecha)
+# y a qué altura del río. Ahí se despega el agua y nacen las eddylines.
+var shoulders: Vector2
+var shoulder_x: float
+# Con contorno propio, los choques usan sus caras; sin él, un círculo.
+var shaped := false
+var turn := 0.0 # Rumbo del cauce donde está la roca.
+var breadth := 0.0 # Largo de su mayor cara aguas arriba.
+# Almohada: cuánto rebota la corriente que choca de frente. Slide: cuánto se
+# acelera la que resbala por una cara en diagonal. En partes de la que llega.
+const PILLOW_BOUNCE := 0.45
+# Retención: cuánto le cuesta al agua de la almohada escaparse hacia los lados.
+# 0: se abre enseguida; 1: no sale sola, hay que remar.
+const PILLOW_HOLD := 0.55
+const SLIDE_BOOST := 0.22
+# Siluetas a nivel del agua, de tamaño 1; el agua llega desde -x. Convexas y con
+# el origen adentro. `diagonal` tira hacia la derecha; se espeja para el otro lado.
+const SHAPES := {
+	"ancha": [Vector2(-0.45, -0.85), Vector2(-0.5, 0.8), Vector2(0.1, 0.98), Vector2(0.6, 0.5), Vector2(0.65, -0.4), Vector2(0.2, -0.95)],
+	"diagonal": [Vector2(-0.95, -0.3), Vector2(0.45, 0.85), Vector2(0.85, 0.45), Vector2(0.5, -0.5), Vector2(-0.6, -0.7)],
+	"cuña": [Vector2(-0.98, 0.05), Vector2(-0.1, 0.7), Vector2(0.6, 0.6), Vector2(0.8, -0.1), Vector2(0.4, -0.7), Vector2(-0.15, -0.72)],
+	"redonda": [Vector2(0.98, 0.15), Vector2(0.5, 0.74), Vector2(-0.26, 0.82), Vector2(-0.87, 0.43), Vector2(-0.97, -0.22), Vector2(-0.5, -0.74), Vector2(0.34, -0.8), Vector2(0.91, -0.36)],
+	"larga": [Vector2(1.0, 0.0), Vector2(0.71, 0.35), Vector2(-0.17, 0.49), Vector2(-0.87, 0.25), Vector2(-0.98, -0.09), Vector2(-0.64, -0.38), Vector2(0.17, -0.49), Vector2(0.82, -0.29)],
+}
 
 
-func _init(location: Vector2, size: float, cone := false, bypass := 0) -> void:
+func _init(location: Vector2, size: float, smooth := false, bypass := 0) -> void:
 	at = location
 	radius = size
-	pointed = cone
+	rounded = smooth
 	bypass_side = signi(bypass)
+	var shape := PackedVector2Array()
+	for i in 7:
+		shape.append(Vector2.from_angle((2 * i - 1) * PI / 7.0) * radius)
+	set_outline(shape, false)
+
+
+func take_shape(kind: String, mirrored := false) -> void:
+	var shape := PackedVector2Array()
+	for p: Vector2 in SHAPES[kind]:
+		shape.append(Vector2(p.x, -p.y if mirrored else p.y) * radius)
+	set_outline(shape)
+
+
+# Contorno convexo alrededor de `at`, x río abajo, y hacia la derecha.
+func set_outline(shape: PackedVector2Array, real := true) -> void:
+	outline = shape
+	shaped = real
+	if real:
+		radius = 0.0
+		for p in shape:
+			radius = maxf(radius, p.length())
+	breadth = 0.0
+	for i in shape.size():
+		if face_normal(i).x < -0.3:
+			breadth = maxf(breadth, shape[i].distance_to(shape[(i + 1) % shape.size()]))
+	var left := shape[0]
+	var right := shape[0]
+	for p in shape:
+		# A igual ancho gana el punto de más abajo: el agua se despega al final.
+		if p.y < left.y - 0.01 or (p.y < left.y + 0.01 and p.x > left.x):
+			left = p
+		if p.y > right.y + 0.01 or (p.y > right.y - 0.01 and p.x > right.x):
+			right = p
+	shoulders = Vector2(left.y, right.y)
+	shoulder_x = (left.x + right.x) * 0.5
 
 
 func rim_point(i: int) -> Vector2:
-	return at + Vector2.from_angle((2 * i - 1) * PI / 7.0) * radius
+	return at + outline[i]
+
+
+func face_normal(i: int) -> Vector2:
+	var a := outline[i]
+	var b := outline[(i + 1) % outline.size()]
+	var normal := (b - a).orthogonal().normalized()
+	return normal if normal.dot(a + b) >= 0 else -normal
+
+
+# Distancia de un punto al contorno (negativa adentro) y hacia dónde se sale.
+# Punto y dirección en los ejes de la roca.
+func surface_from(p: Vector2) -> Array:
+	var best := INF
+	var out := Vector2.LEFT
+	var deepest := -INF
+	var exit := Vector2.LEFT
+	for i in outline.size():
+		var a := outline[i]
+		var b := outline[(i + 1) % outline.size()]
+		var normal := face_normal(i)
+		var height := (p - a).dot(normal)
+		if height > deepest:
+			deepest = height
+			exit = normal
+		var gap := p - Geometry2D.get_closest_point_to_segment(p, a, b)
+		if gap.length() < best:
+			best = gap.length()
+			out = gap / best if best > 0.001 else normal
+	return [deepest, exit] if deepest <= 0 else [best, out]
+
+
+# Lo mismo desde el mundo. Las rocas sin contorno propio son un círculo.
+func contact(offset: Vector2) -> Array:
+	# De lejos alcanza con el círculo que la envuelve.
+	if not shaped or offset.length() > radius + 60.0:
+		return [offset.length() - radius, offset.normalized() if offset.length() > 0.001 else Vector2.LEFT]
+	var found := surface_from(offset.rotated(-turn))
+	return [found[0], (found[1] as Vector2).rotated(turn)]
+
+
+# Hasta dónde se siente la roca aguas arriba. Una cara ancha avisa antes.
+func strike_reach() -> float:
+	return clampf(breadth * 0.85, 14.0, 72.0)
+
+
+# La corriente llega a una cara. De frente rebota y se abre (almohada); pasados
+# los 45° resbala y se acelera (slide); si es suave, sólo se desvía. Devuelve el
+# agua resultante y cuánto hay de almohada y de slide, para dibujarlos.
+func strike(offset: Vector2, flow: Vector2, main_speed: float) -> Array:
+	var speed := flow.length()
+	var found := surface_from(offset.rotated(-turn))
+	if found[0] < -3.0:
+		return [flow, 0.0, 0.0] # Adentro de la roca no hay agua que desviar.
+	var near := 1.0 - smoothstep(0.0, strike_reach(), maxf(0.0, found[0]))
+	var out: Vector2 = (found[1] as Vector2).rotated(turn)
+	var into := -flow.dot(out)
+	if near <= 0.0 or into <= 0.0 or speed < 0.01:
+		return [flow, 0.0, 0.0]
+	var head := into / speed # 1 de frente, 0,7 a 45°, 0 paralelo a la cara.
+	var frontal := smoothstep(0.45, 0.95, head)
+	var power := smoothstep(0.6, 0.95, speed / main_speed)
+	var pillow := frontal * power * smoothstep(12.0, 65.0, breadth)
+	var slide := (1.0 - frontal) * power * smoothstep(0.0, 0.35, head)
+	var along := Vector2(-out.y, out.x)
+	# De frente se abre desde el medio hacia los dos lados; en diagonal sigue de largo.
+	var nearest_exit := clampf(offset.dot(along) / maxf(1.0, breadth * 0.35), -1.0, 1.0)
+	var onward := signf(flow.dot(along))
+	flow += out * into * near * (1.0 + PILLOW_BOUNCE * pillow)
+	flow += along * near * (into * lerpf(onward * 0.7, nearest_exit * (1.0 - PILLOW_HOLD * pillow), frontal) + onward * speed * SLIDE_BOOST * slide)
+	return [flow, near * pillow, near * slide]
 
 
 func follow_coast(side: float, bank: Callable) -> void:
 	coast_side = side
 	coast_at = bank
-	var corner := rim_point(1 if side > 0 else 0)
-	coast_gap = corner.y - float(bank.call(corner.x))
+	var edge := at.y + (shoulders.y if side > 0 else shoulders.x)
+	coast_gap = edge - float(bank.call(at.x + shoulder_x))
 
 
 func wake_point(t: float, side: float) -> Vector2:
-	# Los vértices 0 y 1 son las esquinas de la cara aguas abajo.
-	var corner := rim_point(1)
-	var width := lerpf(corner.y - at.y, 0.0 if flanked else radius * 1.1, t)
-	var x := corner.x + radius * 5.5 * t
+	# Nace en los hombros, a los costados de la roca, no en su cara trasera.
+	var half := (shoulders.y - shoulders.x) * 0.5
+	var width := lerpf(half, 0.0 if flanked else half * 1.13, t)
+	var x := at.x + shoulder_x + wake_length() * t
 	if bypass_side != 0:
-		# Roca de canal: la estela nace detrás del bloque, no en la costa.
-		return Vector2(x, at.y + side * width)
+		# Roca de canal: la estela sigue al bloque, no a la costa.
+		return Vector2(x, at.y + (shoulders.x + shoulders.y) * 0.5 + side * width)
 	var shore_edge := float(coast_at.call(x)) + coast_gap
 	return Vector2(x, shore_edge + (side - coast_side) * width)
 
 
 func progress(x: float) -> float:
-	return (x - rim_point(1).x) / (radius * 5.5)
+	return (x - at.x - shoulder_x) / wake_length()
+
+
+# El largo sigue al ancho que la roca le opone al agua, no a su tamaño total.
+func wake_length() -> float:
+	return (shoulders.y - shoulders.x) * 3.3 - shoulder_x
 
 
 func shelter(p: Vector2) -> float:
@@ -53,11 +193,15 @@ func shelter(p: Vector2) -> float:
 		return 0
 	var center := wake_point(t, 0).y
 	var width := maxf(0.001, wake_point(t, 1).y - center)
-	return (1.0 - smoothstep(0.6, 1, absf(p.y - center) / width)) * (1.0 - smoothstep(0.78, 1, t))
+	# Junto a la roca el retorno es angosto y la mezcla con la corriente, ancha.
+	# Si el retorno ocupara todo el ancho, atraparía para siempre lo que flota.
+	var core := lerpf(0.27, 0.6, t)
+	return (1.0 - smoothstep(core, 1, absf(p.y - center) / width)) * (1.0 - smoothstep(0.78, 1, t))
 
 
 func eddyline_strength(t: float) -> float:
-	return lerpf(0.05, 0.78, smoothstep(0, 1, t))
+	# En la punta la línea se deshace; si no, el freno se cortaría de golpe.
+	return lerpf(0.05, 0.78, smoothstep(0, 1, t)) * (1.0 - smoothstep(0.9, 1.0, t))
 
 
 # Sólo se pierde avance hacia adentro al atravesar la línea; no se frena
@@ -71,13 +215,22 @@ func entry_drag(start: Vector2, finish: Vector2) -> float:
 	var outside := side * (start.y - wake_point(t, side).y)
 	var next := side * (finish.y - wake_point(end_t, side).y)
 	var band := clampf(radius * 0.28, 2, 9)
-	var crossed := clampf(outside, -band, band) - clampf(next, -band, band)
+	var crossed := eased_crossing(outside, band) - eased_crossing(next, band)
 	return side * maxf(0, crossed) * eddyline_strength(t)
+
+
+# Lo recorrido dentro de la línea. El freno crece y se apaga de a poco, en el
+# doble de ancho, pero el total perdido al cruzarla es el mismo: 2 × band.
+func eased_crossing(distance: float, band: float) -> float:
+	var x := clampf(distance, -2.0 * band, 2.0 * band)
+	return x * 0.5 + band / PI * sin(PI * x / (2.0 * band))
 
 
 # Aproximar el casco con una cápsula alineada con la proa, no con la pantalla.
 func separation(center: Vector2, boat: Vector2, heading: float) -> Vector2:
 	var axis := Vector2.from_angle(heading)
+	if shaped:
+		return face_separation(boat - center - axis * 24, boat - center + axis * 26)
 	var nearest := boat + axis * clampf((center - boat).dot(axis), -24, 26)
 	var delta := nearest - center
 	var depth := radius + 11.0 - delta.length()
@@ -90,82 +243,58 @@ func separation(center: Vector2, boat: Vector2, heading: float) -> Vector2:
 	return delta.normalized() * depth
 
 
-func draw_water(view, origin: Vector2, time: float) -> void:
-	var outline := PackedVector2Array()
-	for side in [-1, 1]:
-		for i in 9:
-			if flanked and side == 1 and i == 0:
-				continue # Una sola punta.
-			var t := i / 8.0 if side == -1 else 1.0 - i / 8.0
-			var p := wake_point(t, side)
-			outline.append(origin + view.river_point(p.x, p.y))
-	view.surface(outline, 0, Color(0.48, 0.77, 0.70, 0.18))
-	for side in [-1, 1]:
-		for i in 12:
-			var t := i / 12.0
-			var strength := eddyline_strength(t)
-			var a := wake_point(t, side)
-			var b := wake_point(t + 0.055, side)
-			var shimmer := 0.75 + 0.25 * sin(time / 4.0 + i + side)
-			view.draw_line(view.iso(origin + view.river_point(a.x, a.y), 0),
-				view.iso(origin + view.river_point(b.x, b.y), 0),
-				Color(0.79, 0.93, 0.88, (0.12 + strength) * shimmer), 0.8 + strength * 2, true)
-	for i in 4:
-		var phase := fposmod(i * 0.25 - time / (radius * 3.0), 1.0)
-		var t := 0.12 + phase * 0.55
-		var side := 0.33 if i % 2 == 0 else -0.33
-		var a := wake_point(t, side)
-		var b := wake_point(t + 0.07, side)
-		view.draw_line(view.iso(origin + view.river_point(a.x, a.y), 0),
-			view.iso(origin + view.river_point(b.x, b.y), 0),
-			Color(0.8, 0.94, 0.91, 0.65 * sin(PI * phase)), 2, true)
+# La misma cápsula contra las caras de verdad: así se puede resbalar por ellas.
+func face_separation(tail: Vector2, nose: Vector2) -> Vector2:
+	tail = tail.rotated(-turn)
+	nose = nose.rotated(-turn)
+	var gap := INF
+	var push := Vector2.ZERO
+	var crossed: bool = surface_from(tail)[0] <= 0.0 or surface_from(nose)[0] <= 0.0
+	var shallow := -INF
+	var exit := Vector2.LEFT
+	for i in outline.size():
+		var a := outline[i]
+		var b := outline[(i + 1) % outline.size()]
+		var pair := Geometry2D.get_closest_points_between_segments(tail, nose, a, b)
+		var delta := pair[0] - pair[1]
+		if delta.length() < gap:
+			gap = delta.length()
+			push = delta
+		var normal := face_normal(i)
+		var height := minf((tail - a).dot(normal), (nose - a).dot(normal))
+		if height > shallow:
+			shallow = height
+			exit = normal
+	if crossed or gap < 0.001:
+		return (exit * (11.0 - shallow)).rotated(turn)
+	return (push / gap * (11.0 - gap)).rotated(turn) if gap < 11.0 else Vector2.ZERO
 
 
-func draw_submerged(view, origin: Vector2) -> void:
-	# Continuación de la cara visible, no una sombra duplicada del bloque.
-	# Cada extremo llega sólo hasta su fondo local (también junto a la costa).
-	for i in 7:
-		var a := rim_point(i)
-		var b := rim_point((i + 1) % 7)
-		var top_a: Vector2 = view.iso(origin + view.river_point(a.x, a.y), 0)
-		var top_b: Vector2 = view.iso(origin + view.river_point(b.x, b.y), 0)
-		if top_b.x >= top_a.x - 0.001:
-			continue
-		var da: float = view.Bed.depth_at(view, a.x, a.y)
-		var db: float = view.Bed.depth_at(view, b.x, b.y)
-		if maxf(da, db) <= 0.01:
-			continue
-		var tint := Color("#304f52")
-		var contour := PackedVector2Array([top_a, top_b])
-		var colors := PackedColorArray([Color(tint, 0.47), Color(tint, 0.47)])
-		if db > 0.01:
-			contour.append(top_b + Vector2.DOWN * db)
-			colors.append(Color(tint, lerpf(0.35, 0.0, db / view.Bed.DEPTH[-1])))
-		if da > 0.01:
-			contour.append(top_a + Vector2.DOWN * da)
-			colors.append(Color(tint, lerpf(0.35, 0.0, da / view.Bed.DEPTH[-1])))
-		view.draw_polygon(contour, colors)
+# Dónde queda un punto respecto del borde del reparo: distancia (negativa
+# adentro), cuánto se nota y hacia dónde corre el borde. Sólo para dibujar.
+func eddyline(p: Vector2) -> Dictionary:
+	var t := progress(p.x)
+	if t < 0.0 or t >= 1.0:
+		return {}
+	var center := wake_point(t, 0).y
+	var side := 1.0 if p.y >= center else -1.0
+	var edge := wake_point(t, side)
+	var along := wake_point(minf(t + 0.02, 1.0), side) - wake_point(maxf(t - 0.02, 0.0), side)
+	return {
+		"distance": side * (p.y - edge.y),
+		"strength": clampf(radius / 18.0, 0.4, 1.0) * smoothstep(-0.01, 0.02, t) * (1.0 - smoothstep(0.7, 1.0, t)),
+		"along": along.normalized(),
+	}
 
 
-func draw_body(view, origin: Vector2) -> void:
-	# Dos anillos: base a nivel del agua y meseta horizontal, también en las piedritas.
-	var rim := PackedVector2Array()
-	var top := PackedVector2Array()
-	var turn := -PI / 7.0
-	var center: Vector2 = origin + view.river_point(at.x, at.y)
-	var peak: Vector2 = view.iso(center, radius * 0.90)
-	for i in 7:
-		var p := rim_point(i)
-		var offset: Vector2 = origin + view.river_point(p.x, p.y) - center
-		rim.append(view.iso(origin + view.river_point(p.x, p.y), 0))
-		top.append(view.iso(center + offset * 0.68 + Vector2(-0.08, 0.04) * radius, radius * 0.48))
-	# Pintar las caras posteriores antes de las que miran a la cámara.
-	var faces := [0, 1, 2, 3, 4, 5, 6]
-	faces.sort_custom(func(a, b): return rim[a].y + rim[(a + 1) % 7].y < rim[b].y + rim[(b + 1) % 7].y)
-	for i: int in faces:
-		var j := (i + 1) % 7
-		var shade := (1.0 + cos(turn + TAU * (i + 0.5) / 7.0 + 1.3)) * 0.5
-		var face := PackedVector2Array([rim[i], rim[j], peak]) if pointed else PackedVector2Array([rim[i], rim[j], top[j], top[i]])
-		view.draw_colored_polygon(face, Color("#485252").lerp(Color("#a5aa97"), shade))
-	if not pointed:
-		view.draw_colored_polygon(top, Color("#b3b7a3"))
+func draw_body(view, origin: Vector2, tint := Color.WHITE) -> void:
+	if not body:
+		body = solid_in(view).build_body(view)
+	view.draw_mesh(body, null, Transform2D(0.0, view.iso(origin + view.river_point(at.x, at.y), 0)), tint)
+
+
+# El volumen completo, de la cima al lecho. Se arma una vez, ya en su lugar.
+func solid_in(view) -> Solid:
+	if not solid:
+		solid = Solid.new(view, self)
+	return solid

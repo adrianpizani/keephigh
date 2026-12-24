@@ -8,6 +8,11 @@ const Eddy := preload("res://scenes/river_eddy.gd")
 const DISCHARGE := [1.0, 1.35, 0.75]
 const SHORE_BLEND := 25.0
 const STILL_WATER := 4.0
+# Cuánto desvía la eddyline al agua que entraría en el reparo de una roca.
+# 0: nada, es fácil entrar; 1: cerca completa, hay que cruzarla remando fuerte.
+const EDDY_FENCE := 0.3
+# Distancia, a cada lado de una unión de tramos, en que la vena va girando.
+const TURN_BLEND := 40.0
 var rocks: Array[Rock] = []
 var eddies: Array[Eddy] = []
 var bends: BendWater
@@ -15,12 +20,27 @@ var bay: Callable
 var sections := PackedFloat32Array()
 var vertices := PackedVector2Array()
 var impacts := PackedInt32Array()
+# Almohada y slide en el último punto consultado; sólo los usa el dibujo.
+var struck := Vector2.ZERO
+var arriving := Vector2.ZERO # La corriente antes de encontrar rocas o reparos.
+var rush := 0.0 # Fuerza de la corriente antes de los obstáculos: 1 en el canal.
+# Rocas que pueden influir en cada tramo del río, para no recorrerlas todas.
+const STRETCH := 64.0
+var by_stretch := {}
 
 
 func configure(view, obstacles: Array, terraces: BendWater = null, with_bay := false) -> void:
 	rocks.assign(obstacles)
 	bends = terraces
 	bay = view.bay_shelter if with_bay else Callable()
+	by_stretch.clear()
+	for rock in rocks:
+		var from: float = rock.at.x - rock.radius - rock.strike_reach()
+		var to: float = rock.at.x + rock.shoulder_x + rock.wake_length() + rock.radius
+		for stretch in range(floori(from / STRETCH), floori(to / STRETCH) + 1):
+			if not by_stretch.has(stretch):
+				by_stretch[stretch] = []
+			by_stretch[stretch].append(rock)
 	eddies.clear()
 	if bends:
 		eddies.append(bends.eddy)
@@ -58,6 +78,10 @@ func configure(view, obstacles: Array, terraces: BendWater = null, with_bay := f
 		vertices.append(view.river_point(s, clampf(y, left + 1, right - 1)))
 
 
+func rocks_near(s: float) -> Array:
+	return by_stretch.get(floori(s / STRETCH), [])
+
+
 func in_return(p: Vector2) -> bool:
 	for eddy in eddies:
 		if eddy.contains(p):
@@ -87,9 +111,24 @@ func bay_cover(p: Vector2) -> float:
 	return float(bay.call(p)) if bay.is_valid() else 0.0
 
 
+# La vena es una línea quebrada. Cerca de cada unión la dirección pasa de un
+# tramo al otro de a poco; si no, el bote cambia de velocidad en un solo paso.
+func heading_at(leg: int, s: float) -> Vector2:
+	var own := vertices[leg].direction_to(vertices[leg + 1])
+	var length := sections[leg + 1] - sections[leg]
+	var joint := leg if s - sections[leg] < length * 0.5 else leg + 1
+	if joint == 0 or joint == sections.size() - 1:
+		return own
+	var before := vertices[joint - 1].direction_to(vertices[joint])
+	var after := vertices[joint].direction_to(vertices[joint + 1])
+	var shortest := minf(sections[joint] - sections[joint - 1], sections[joint + 1] - sections[joint])
+	var reach := minf(TURN_BLEND, shortest * 0.5)
+	return before.rotated(before.angle_to(after) * smoothstep(-reach, reach, s - sections[joint]))
+
+
 func velocity(view, s: float, y: float) -> Vector2:
 	var leg := clampi(sections.bsearch(s, false) - 1, 0, sections.size() - 2)
-	var direction := vertices[leg].direction_to(vertices[leg + 1])
+	var direction := heading_at(leg, s)
 	var left: float = view.bank_y_at(s, view.FAR_EDGE)
 	var right: float = view.bank_y_at(s, view.NEAR_EDGE)
 	var band: Vector2 = view.Bed.deep_band(view, s, left, right)
@@ -99,11 +138,28 @@ func velocity(view, s: float, y: float) -> Vector2:
 	var p := Vector2(s, y)
 	if bends:
 		flow = bends.velocity(view, p, flow, speed)
+	struck = Vector2.ZERO
+	arriving = flow
+	rush = flow.length() / speed
+	var around := rocks_near(s)
+	for rock in around:
+		if absf(s - rock.at.x) > rock.radius + rock.strike_reach():
+			continue
+		var hit: Array = rock.strike(view.river_point(s, y) - view.river_point(rock.at.x, rock.at.y), flow, speed)
+		flow = hit[0]
+		struck = struck.max(Vector2(hit[1], hit[2]))
 	var shelter := bay_cover(p)
-	for rock in rocks:
-		shelter = maxf(shelter, rock.shelter(p))
+	var upstream: Vector2 = -view.base_velocity(s, y).normalized()
+	for rock in around:
+		var cover: float = rock.shelter(p)
+		if cover <= 0.0:
+			continue
+		shelter = maxf(shelter, cover)
+		# La eddyline funciona como cerca: la corriente resbala a lo largo de ella
+		# y no mete en el reparo lo que flota. Remando sí se cruza.
+		var inward := upstream.orthogonal() * signf(rock.wake_point(rock.progress(s), 0).y - y)
+		flow -= inward * maxf(0.0, flow.dot(inward)) * EDDY_FENCE * smoothstep(0.0, 0.35, cover)
 	if shelter > 0:
-		var upstream: Vector2 = -view.base_velocity(s, y).normalized()
 		flow = flow.lerp(upstream * speed * view.eddy_return_ratio, shelter)
 	var clearance := minf(y - left, right - y)
 	if clearance >= SHORE_BLEND:
@@ -139,19 +195,18 @@ func drift(view, p: Vector2, dt: float, uniform := false) -> Vector2:
 		var center: Vector2 = view.river_point(rock.at.x, rock.at.y)
 		for iteration in 3:
 			var offset: Vector2 = view.river_point(next.x, next.y) - center
-			var distance := offset.length()
-			if distance >= rock.radius + 5 - 0.001:
+			var touch: Array = rock.contact(offset)
+			if touch[0] >= 5 - 0.001:
 				break
 			corrected = true
-			var normal := offset / distance if distance > 0 else Vector2.LEFT
-			next = wet_point(view, next + view.river_rate(next, normal * (rock.radius + 5 - distance)))
+			next = wet_point(view, next + view.river_rate(next, touch[1] * (5 - touch[0])))
 	# Si roca y tierra cierran el paso, conservar el lado de aproximación.
 	if corrected:
 		for rock in rocks:
 			if absf(next.x - rock.at.x) > (rock.radius + 5.0) * 1.6:
 				continue
 			var center: Vector2 = view.river_point(rock.at.x, rock.at.y)
-			if view.river_point(next.x, next.y).distance_to(center) < rock.radius + 4.99:
+			if rock.contact(view.river_point(next.x, next.y) - center)[0] < 4.99:
 				return p
 	return next
 

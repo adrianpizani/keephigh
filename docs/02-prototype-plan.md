@@ -251,13 +251,43 @@ Acordado el 22 dic 2026. Una etapa por vez, cada una con su pregunta. Las animac
 
 | Etapa | Qué cambia | Pregunta que responde |
 |-------|------------|-----------------------|
-| **1. Corriente en el casco** ← *lista para probar* | Proa y popa sienten su propia agua y el casco gira al cruzar una *eddyline*. La remada alcanza para ferry y agua suave | ¿Al cruzar una *eddyline* la corriente me gira la proa? |
+| **1. Corriente en el casco** ← *terminada, 23 dic 2026* | Proa y popa sienten su propia agua y el casco gira al cruzar una *eddyline*. La remada alcanza para ferry y agua suave | ¿Al cruzar una *eddyline* la corriente me gira la proa? |
 | 2. Rocas | El choque depende del ángulo, la velocidad y la punta que toca: resbalar, girar alrededor o quedar atravesado. Hoy frena y separa, sin girar el bote | ¿Puedo predecir qué va a pasar antes de chocar? |
 | 3. Costa | Contacto con la forma real del bote, roce y poca profundidad. Hoy es un límite a distancia fija del centro | ¿Puedo arrimarme, apoyarme y salir? |
 | 4. Remada y agua | Girar cuesta más también por la turbulencia y cada palada empuja en su momento | ¿Siento que remo contra algo? |
 | 5. Olas y remolino | Los elementos del tramo que más desestabilizan | ¿Los reconozco antes de entrar? |
 | 6. Inclinación | La física calcula cuánto se inclina el casco. Todavía no vuelca | ¿Veo venir el vuelco? |
 | 7. Vuelco y roll (H2) | Vuelven las animaciones: apoyo, vuelco y roll | ¿Es tensión y habilidad, no frustración? |
+
+### Aspecto del río
+
+Pedido de Adrian el 23 dic 2026, al terminar la etapa 1: mejorar cómo se ve el río antes de seguir con la física. Estilo ilustrado suave, como el bote. Sólo visual: las olas y los huecos que empujan el bote siguen en la etapa 5.
+
+1. **Agua viva** ← *lista para mirar*: superficie plana y caricaturesca, con pocas marcas que se mueven con la corriente. Una primera versión con vetas transparentes sobre el lecho en relieve se descartó: parecía papel celofán. Las terrazas se conservan, tenues, según la transparencia de cada río (`water_clarity`).
+2. **Espuma** ← *primera prueba, lista para mirar (24 dic 2026)*: en *eddylines*, almohadas y slides, más cuanto más fuerte la corriente, y suelta también en corriente suave. Pedido de Adrian: que reemplace de a poco al dibujo de la corriente; hoy va por la mitad (`foam_shift` 0,5). Las lenguas profundas sin obstáculos quedan limpias y oscuras.
+3. **Rocas** ← *listas para mirar (24 dic 2026)*: facetadas o redondeadas, nunca en punta; más rocas sobre las terrazas y piedras chicas en las orillas. Costas: propuesta.
+4. Paisaje (propuesta).
+
+**Desafío anotado por Adrian:** dibujar lo que sobresale de la superficie (olas, huecos, almohadas). Propuesta: levantar los puntos de la malla del agua, que ya se proyecta en isométrico, y pintar cada cara con pocos tonos planos según su inclinación. Probarlo primero con una sola ola.
+
+### Corriente contra obstáculos
+
+Forma parte de la etapa 2 (Rocas). Definición en [`04-river-model.md`](04-river-model.md). Orden acordado el 24 dic 2026:
+
+1. **Almohada y slide:** corriente y marcas planas, con dos rocas de prueba.
+2. **Lomo y hueco:** altura de roca, nivel según el caudal, paso por encima y retención.
+3. **Volumen** de los cuatro fenómenos.
+
+### Rocas apoyadas en el lecho
+
+Pedido de Adrian el 24 dic 2026. Antes la parte hundida se dibujaba igual de corta en cualquier profundidad, y en las terrazas media y profunda las rocas parecían flotar. No cambia la corriente, los choques ni la forma visible; sólo algunas rocas chicas se corrieron un poco para no quedar entre dos terrazas.
+
+1. **Proyección** (hecha): tecla **L**, contorno a flor de agua y huella en el fondo.
+2. **Apoyo** ← *listo para mirar*: cada roca baja hasta su fondo; entre dos terrazas, cada parte a la suya.
+3. **Forma hundida** ← *lista para mirar*: la mayoría se ensancha hacia el fondo. La primera versión parecía una tapa sobre un cono; ahora cada roca es un solo cuerpo irregular que el agua corta.
+4. **Integración:** el tono según la hondura, la espuma por encima y `water_clarity` ya están. Falta decidir si hace falta una sombra en el apoyo.
+
+La altura total de cada roca, desde el fondo, sirve después para lomo y hueco.
 
 ### Pruebas fijas
 
@@ -278,7 +308,9 @@ Se repiten al cerrar cada etapa. Si una deja de salir, la etapa no está lista.
 
 **23 dic 2026 · Esfuerzo del giro.** Pedido de Adrian al jugar: girar hacia río arriba tiene que costar bastante más que hacia río abajo, con el lado difícil invertido en algún punto del giro. Ahora los primeros 25° contra la corriente tardan entre 2 y 3 veces más que a favor; antes tardaban lo mismo. De paso se corrigió un error de la etapa 1: el casco también se torcía donde la vena cambia de rumbo, sin eddyline. Falta sentirlo jugando.
 
-`tests/current_on_hull.gd` repite estas maniobras. Todavía no probado jugando. Al volver, empezar por sentir la salida del eddy a 45° y a 90°. La desestabilización al entrar queda anotada para la etapa 6.
+**23 dic 2026 · Rebotes de velocidad.** Adrian notó saltos de velocidad cerca de eddies y costas. Medido: no venían de la cola, sino de la vena, que cambiaba de dirección en un solo paso en cada unión de tramos; de la costa, que frenaba en seco; y del freno de las *eddylines*, que se encendía y apagaba de golpe. Ahora los tres actúan de a poco. En 243 corridas a la deriva, los saltos por agua, costa y *eddyline* bajaron de 248 a 0. Ferry, remontada y entrada al eddy dan lo mismo; al salir a 70° y 90° la proa cae entre 5° y 8° más a los 2 s. `tests/speed_jumps.gd` lo vigila. **Queda para la etapa 2:** el casco vibra apretado contra una roca, a veces salta, y el agua protegida detrás de cada roca empieza de golpe.
+
+`tests/current_on_hull.gd` repite estas maniobras. Adrian dio por terminada la etapa el 23 dic 2026. La desestabilización al entrar queda anotada para la etapa 6.
 
 ---
 
