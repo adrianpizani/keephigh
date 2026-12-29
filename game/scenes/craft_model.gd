@@ -31,6 +31,13 @@ var pivot := Node3D.new()
 var player: AnimationPlayer
 var current := &""
 var last_phase := 0.0
+# Cómo lo acomoda la superficie: altura, cabeceo y rolido.
+const RIDE_TIME := 0.14 # Segundos que tarda el casco en seguir al agua.
+const ROLL_SHARE := 0.6 # Todavía no vuelca: acusa sólo una parte del costado.
+var lift := 0.0
+var pitch := 0.0
+var roll := 0.0
+var materials: Array[ShaderMaterial] = []
 
 
 func _init() -> void:
@@ -86,6 +93,7 @@ func add_model() -> void:
 			material.shader = WATER
 			material.set_shader_parameter("tint", source.albedo_color if source else Color.WHITE)
 			mesh.set_surface_override_material(i, material)
+			materials.append(material)
 	player = model.find_children("*", "AnimationPlayer", true, false)[0]
 	player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 
@@ -123,22 +131,41 @@ func advance(hull, delta: float) -> void:
 	player.advance(delta)
 
 
-func draw_shadow(view, hull) -> void:
+# Sigue la altura del agua bajo la proa, la popa y los costados.
+func ride(view, hull, delta: float) -> void:
+	var center: Vector2 = hull.position(view)
+	var level := func(x: float, y: float) -> float:
+		return view.relief(center, center + Vector2(x, y).rotated(hull.heading))
+	var bow: float = level.call(26.0, 0.0)
+	var stern: float = level.call(-24.0, 0.0)
+	var share := 1.0 - exp(-delta / RIDE_TIME)
+	lift = lerpf(lift, (bow + stern) * 0.25 + level.call(0.0, 0.0) * 0.5, share)
+	pitch = lerpf(pitch, atan((bow - stern) / 50.0), share)
+	roll = lerpf(roll, atan((level.call(0.0, -8.0) - level.call(0.0, 8.0)) / 16.0) * ROLL_SHARE, share)
+
+
+func draw_shadow(view, hull, on) -> void:
 	var points := PackedVector2Array()
 	for side: float in [1.0, -1.0]:
 		for i in range(OUTLINE.size()) if side > 0.0 else range(OUTLINE.size() - 1, 0, -1):
 			var local := Vector2(OUTLINE[i].x, OUTLINE[i].y * side) * 1.04
-			points.append(view.iso(hull.position(view) + local.rotated(hull.heading), 0.0))
-	view.draw_colored_polygon(points, Color(0.05, 0.12, 0.14, 0.28))
+			var spot: Vector2 = hull.position(view) + local.rotated(hull.heading)
+			points.append(view.iso(spot, 0.0))
+	# En una caída el contorno puede plegarse sobre sí mismo: ahí no hay sombra.
+	if not Geometry2D.triangulate_polygon(points).is_empty():
+		on.draw_colored_polygon(points, Color(0.05, 0.12, 0.14, 0.28))
 
 
-func draw(view, hull) -> void:
-	draw_shadow(view, hull)
-	pivot.rotation.y = -hull.heading
+# `on` es sobre qué se dibuja, si no es la vista misma.
+func draw(view, hull, on = view) -> void:
+	draw_shadow(view, hull, on)
+	pivot.basis = Basis(Vector3.UP, -hull.heading) * Basis(Vector3.BACK, pitch) * Basis(Vector3.RIGHT, roll)
+	for material in materials:
+		material.set_shader_parameter("water_up", pivot.basis.y)
 	# Un píxel del cuadro por píxel de pantalla, también al acercar la cámara.
 	var zoom: float = (view.get_viewport().get_screen_transform() * view.get_global_transform_with_canvas()).get_scale().x
 	var pixels := clampi(ceili(FRAME * zoom), 64, MAX_PIXELS)
 	if size.x != pixels:
 		size = Vector2i(pixels, pixels)
-	var center: Vector2 = view.iso(hull.position(view), 0.0)
-	view.draw_texture_rect(get_texture(), Rect2(center - Vector2.ONE * FRAME * 0.5, Vector2.ONE * FRAME), false)
+	var center: Vector2 = view.iso(hull.position(view), lift)
+	on.draw_texture_rect(get_texture(), Rect2(center - Vector2.ONE * FRAME * 0.5, Vector2.ONE * FRAME), false)

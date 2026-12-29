@@ -21,31 +21,23 @@ En la referencia uniforme (`base_velocity`), la dirección sigue el trazado y la
 - **Pendiente longitudinal:** es la caída de cota río abajo, no el giro que vemos en pantalla ni el declive lateral de las terrazas. Influye en el movimiento junto con la geometría y la resistencia del lecho. Aún no modelamos cotas longitudinales ni fijamos una aceleración por grado de pendiente.
 - **Lecho:** tenemos profundidad local y terrazas; no tenemos una rugosidad calibrada. La forma de la sección y su rugosidad son entradas distintas. Podemos comparar dos tramos con el mismo trazado y distinto fondo antes de decidir cómo se reparte la corriente. Las unidades del prototipo no están calibradas a metros ni a m³/s.
 
-### Prueba 01 · Tres boyas a lo largo del río
+### Agua y superficie
 
-Con **F5 → B**, el kayak queda en pausa. Se sueltan a la vez tres boyas al inicio del río: izquierda (amarilla), central (blanca) y derecha (rosa). En «Río navegable» también están las rocas y la bahía. A ×1, la amarilla queda casi quieta junto a la orilla y las otras dos pueden quedar en la estela de una piedra de la S. No se garantiza una llegada. La línea transversal marca el final del tramo; cada boya que llega conserva su tiempo. **V** repite la suelta en agua uniforme y sin obstáculos, donde sí pasan las tres.
+**Piel del agua:** el agua es plana y de un solo tono (`WATER`, en `river_bed.gd`). Encima viajan marcas claras de un solo tono con la velocidad real del campo, la misma que mueve al bote: finas y frecuentes en agua rápida, pocas y casi quietas en agua lenta, y río arriba en un eddy. En el borde de un reparo (estela, eddy o bahía) las marcas se juntan, se ven un poco más y corren a lo largo de la línea; cada objeto dice dónde está su borde con `eddyline`, y `line_amount` regula cuántas se juntan. El volumen y el blanco quedan reservados para la espuma y lo que sobresale. `river_surface.gd` arma la malla y `river_surface.gdshader` la pinta. La intensidad de las marcas, en el último número de `mark`; su cantidad, en `amount`, y su tamaño, en `TILE`. `tests/river_surface.gd` compara lo dibujado con la corriente.
 
-**T** alterna entre la vuelta completa y la suelta corta original (recta → primera curva izquierda). Ambas consultan el mismo campo. **V** compara con la referencia uniforme, **R** repite la suelta actual y **B** vuelve al kayak.
+**Espuma y lenguas (primera prueba, 24 dic 2026):** el campo informa cuánta fuerza trae la corriente antes de los obstáculos (`rush`). En una *eddyline* o una almohada se juntan burbujas blancas chicas, más cuanto más fuerte es. En el resto, también en corriente suave, la espuma va suelta y en grupos, en el lugar de las marcas; en agua casi quieta casi no hay. `foam_shift` regula el relevo: 0, sólo marcas; 1, sólo espuma; hoy 0,5. La suelta es más escasa que la de rocas y *eddylines*, para que éstas se lean primero. Cada roca lleva además una franja fina de espuma en las caras que reciben la corriente (`add_collar`, `river_surface.gd`), según el ángulo y la fuerza: es sólo dibujo y no cambia cuánto empuja la almohada. En agua casi quieta o al reparo de otra roca, no aparece. Donde es fuerte y no hay nada, las marcas casi desaparecen y queda la lengua oscura. Se ajustan en `river_surface.gdshader` con `foam_amount` (0 la apaga) y `tongue_calm`. Es sólo dibujo.
 
-1. En la recta, mirar si se adelanta alguna y si cambian de línea.
-2. En la curva, observar por dónde pasan y en qué orden llegan. **Llegar primero no implica moverse más rápido**: en la referencia uniforme la boya interior recorre un arco más corto.
-3. En el modelo angular, elegir dos trazos blancos, uno en el canal y otro cerca de la costa. Mirar cómo se desplazan respecto de la orilla, no respecto de la cámara. ¿Se puede anticipar por dónde pasará la boya antes de que llegue a la curva?
+**Fondo:** las terrazas de profundidad no se dibujan desde el 27 dic 2026, pero el dato queda (`DEPTH` y `deep_band`, en `river_bed.gd`): lo usan la corriente y la parte hundida de las rocas. Esa parte sí se ve a través del agua: `water_clarity`, en `RiverView`, dice cuánto, de 0 (opaca) a 1. Las rocas del todo sumergidas volvieron el 28 dic 2026 (ver «Huecos»); falta poblar los bajos con piedras del fondo.
 
-**Piel del agua:** el agua es plana y de pocos tonos, uno por profundidad. Encima viajan marcas claras de un solo tono con la velocidad real del campo, la misma que mueve al bote: finas y frecuentes en agua rápida, pocas y casi quietas en agua lenta, y río arriba en un eddy. En el borde de un reparo (estela, eddy o bahía) las marcas se juntan, se ven un poco más y corren a lo largo de la línea; cada objeto dice dónde está su borde con `eddyline`, y `line_amount` regula cuántas se juntan. El volumen y el blanco quedan reservados para la espuma y lo que sobresale. `river_surface.gd` arma la malla y `river_surface.gdshader` la pinta. Los tonos están en `TINT` (`river_bed.gd`); la intensidad de las marcas, en el último número de `mark`; su cantidad, en `amount`, y su tamaño, en `TILE`. `tests/river_surface.gd` compara lo dibujado con la corriente.
-
-**Espuma y lenguas (primera prueba, 24 dic 2026):** el campo informa cuánta fuerza trae la corriente antes de los obstáculos (`rush`). En una *eddyline*, una almohada o un slide se juntan burbujas blancas chicas, más cuanto más fuerte es. En el resto, también en corriente suave, la espuma va suelta y en grupos, en el lugar de las marcas; en agua casi quieta casi no hay. `foam_shift` regula el relevo: 0, sólo marcas; 1, sólo espuma; hoy 0,5. La suelta es más escasa que la de rocas y *eddylines*, para que éstas se lean primero. Cada roca lleva además una franja fina de espuma en las caras que reciben la corriente (`add_collar`, `river_surface.gd`), según el ángulo y la fuerza: es sólo dibujo y no cambia cuánto empuja la almohada. En agua casi quieta o al reparo de otra roca, no aparece. Donde es fuerte y no hay nada, las marcas casi desaparecen y queda la lengua oscura. Se ajustan en `river_surface.gdshader` con `foam_amount` (0 la apaga) y `tongue_calm`. Es sólo dibujo.
-
-**Transparencia del agua:** las terrazas y sus paredes se ven a través del agua, siempre por debajo de las marcas en importancia. Cuánto se notan es un dato de cada río: `water_clarity` en `RiverView` (inspector de Godot), de 0 (turbia, casi un solo tono) a 1, el agua más clara del juego. Empieza en 1, que se ve como el antiguo 0,4 (`CLEAREST` en `river_bed.gd`). Cambia sólo el dibujo del fondo y de la parte hundida de las rocas; la profundidad que usa la física es la misma.
+**Fondo visible:** en la primera terraza, la somera, se ven a través del agua arena y pocas piedras hundidas, con volumen y facetadas como el resto (`river_shoal.gd`). Una grande cada tanto, casi siempre con chicas al lado; más apagadas cuanto más lejos de la orilla, así que no hay una línea entre terrazas. La franja es ancha del lado de adentro de las curvas y casi no existe donde el canal pasa pegado: sirve para leer por dónde está hondo. Es sólo dibujo: no se chocan ni mueven el agua. Responde a `water_clarity`.
 
 **Rocas apoyadas:** cada roca es un solo cuerpo, de la cima al lecho (`river_rock_solid.gd`), y el agua lo corta. El contorno a flor de agua, que usan la corriente y los choques, es su sección a altura 0. Las caras cruzan la superficie con la misma pendiente y el mismo tono; altura, inclinación y aristas varían en cada roca, siempre igual en cada partida. `river_rock_sunken.gd` dibuja lo hundido hasta el fondo que encuentra: `VISIBLE` y `FADE` regulan cuánto se ve. `section(esquina, altura)` da el contorno a otra altura; lo usará el nivel del agua cuando **Q** tape o descubra rocas.
-
-**Lectura de superficie (sólo en el ensayo de boyas):** los trazos blancos son una primera representación de la futura espuma. Cada trazo corto deriva con el agua local y se desvanece. No hay flechas ni una línea continua que revele la ruta. En el laboratorio usan el mismo paso de deriva que las boyas. Reemplazar el dibujo por espuma no debería cambiar ninguna trayectoria.
 
 **Regla de juego en prueba:** la vena tiende a seguir la máxima profundidad, pero no copia cada curva del fondo. Al encontrar la margen cambia de dirección en ángulo. En este recodo el punto de desvío está colocado al 62 % del arco para poder discutir dónde debería ocurrir; no es una ley de reflexión especular ni un valor general para futuros mapas.
 
 **Rapidez:** como primera aproximación, en los bajos la corriente superficial corre menos que en la franja profunda. No es una regla hidráulica universal: un estrechamiento somero puede acelerar el agua. Con **Q** se repite la suelta a caudal relativo ×1,35, ×0,75 o ×1, manteniendo fijas la sección mojada y la dirección. Esto permite aislar la rapidez sin afirmar que se hayan calculado un caudal en m³/s, una nueva altura de agua o la pendiente longitudinal.
 
-**Qué evaluar primero:** con caudal ×1, ¿la vena sigue de largo lo suficiente y sale del desvío con el ángulo esperado? Sólo después comparar con **Q**. El caudal relativo es compartido: cambia también en navegación y se conserva al volver de las boyas. El control uniforme no lo usa.
+**Qué evaluar primero:** con caudal ×1, ¿la vena sigue de largo lo suficiente y sale del desvío con el ángulo esperado? Sólo después comparar con **Q**.
 
 ### Pautas del modelo: qué probar y qué queda abierto
 
@@ -56,19 +48,13 @@ Con **F5 → B**, el kayak queda en pausa. Se sueltan a la vez tres boyas al ini
 
 ### Prueba 02 · Desvío y retención (modo angular)
 
-**F5 → T**, sin remar, coloca el kayak en la recta previa al bloque central. **B → T → 2** repite la suelta con la boya blanca desde el mismo punto. Comparar el desplazamiento lateral *antes* del contacto, no un rebote al tocar la piedra. El bloque está marcado en el mapa con el lado de paso de la vena: su posición y radio ubican la aproximación, el desvío y la estela aguas abajo. Detrás de una roca hay reparo en estela (agua más quieta o que remonta), no un remolino circular. Las rocas no marcadas crean reparos locales sin redirigir todo el río. No es una simulación automática del impacto.
+En la recta previa al bloque central, derivar sin remar y mirar el desplazamiento lateral *antes* del contacto, no un rebote al tocar la piedra. El bloque está marcado en el mapa con el lado de paso de la vena: su posición y radio ubican la aproximación, el desvío y la estela aguas abajo. Detrás de una roca hay reparo en estela (agua más quieta o que remonta), no un remolino circular. Las rocas no marcadas crean reparos locales sin redirigir todo el río. No es una simulación automática del impacto.
 
-Con las boyas, **C** alterna **río navegable → roca grande → referencia → bajo interior de curva → río navegable**. No cambia el mapa del kayak. En «Roca grande», el bloque desvía la vena y deja estela con retorno local; no es un remolino que retenga boyas en órbita. Para aislar los bajos, elegí «Bajo interior de curva» y seguí a la amarilla con **1**.
+**Bajo interior de curva:** en el primer recodo izquierdo, la elipse del eddy recorre casi todo el arco de la margen interior. Su eje sigue la costa y deja una franja de agua entre el retorno y tierra. La vuelta es larga porque el reparo es largo, no porque el agua gire más rápido. En el gran recodo derecho, el interior frena la deriva pero no la invierte.
 
-- **Referencia:** sin cambio del lecho ni roca experimental. Leer el rumbo en los trazos de superficie y contrastarlo con la deriva de cada boya.
-- **Bajo interior de curva:** en el primer recodo izquierdo, la elipse recorre casi todo el arco de la margen interior. Su eje sigue la costa y deja una franja de agua entre el retorno y tierra, incluso donde es más ancha. Con **1**, seguir la amarilla: baja por el lado del canal, gira y remonta paralela a la orilla. La vuelta es larga porque el reparo es largo, no porque el agua gire más rápido. Con **2** o **3**, comparar con las que pasan de largo. En el gran recodo derecho la terraza interior frena la deriva, pero no la invierte.
-- **Roca grande:** aísla el mismo bloque de la recta navegable, sin la bahía, los bajos abrigados ni las demás rocas.
+**En el kayak:** entrar hacia el agua calma por el interior del primer gran giro a izquierda después de la bahía y soltar **↑**. El casco puede remontar sin tocar la costa; al apuntar al canal y remar se puede salir. En el giro grande a derecha, probar la misma entrada lejos de una roca: en la parte abrigada la corriente sigue bajando, aproximadamente al 4,5 % de la rapidez base. La transición llega hasta el borde de la terraza, no hasta el centro del río. Las curvas de salida no reciben este efecto por tener poca profundidad. Las estelas y los contactos con las rocas del mapa navegable siguen actuando sobre el kayak.
 
-**Lectura de la maniobra:** una boya puede remontar y recircular sin llegar a la meta. No se retiene por azar ni por identidad: todas consultan el mismo campo. El indicador «en eddy» mide permanencia continua en el núcleo, no detiene la boya; las demás conservan sus propios tiempos de llegada. **1 / 2 / 3** cambia la cámara entre las tres sin repetir la suelta, **R** repite y **B** recupera el kayak.
-
-**En el kayak:** entrar hacia la terraza clara por el interior del primer gran giro a izquierda después de la bahía y soltar **↑**. El casco puede remontar sin tocar la costa; al apuntar al canal y remar se puede salir. En el giro grande a derecha, probar la misma entrada lejos de una roca: en la parte abrigada la corriente sigue bajando, aproximadamente al 4,5 % de la rapidez base. La transición llega hasta el borde de la terraza, no hasta el centro del río. Las curvas de salida no reciben este efecto por tener poca profundidad. El kayak, las boyas del escenario inicial y sus trazos consultan los mismos dos reparos; las estelas y los contactos con las rocas del mapa navegable siguen actuando sobre el kayak.
-
-**Deriva sin gobierno:** el campo expone un paso de deriva pasiva (`drift`) que recibe posición y tiempo, no el tipo de objeto ni una meta. Lo usan las boyas. Un remo suelto o un bote volcado podrán usar esa misma agua; su orientación, inercia o contactos propios se sumarían aparte. La recirculación es estable en este ensayo: no se fuerza una salida después de cierto tiempo.
+**Deriva sin gobierno:** el campo expone un paso de deriva pasiva (`drift`) que recibe posición y tiempo, no el tipo de objeto ni una meta. Lo usan las pruebas automáticas (`tests/river_current.gd`). Un remo suelto o un bote volcado podrán usar esa misma agua; su orientación, inercia o contactos propios se sumarían aparte. La recirculación es estable en este ensayo: no se fuerza una salida después de cierto tiempo.
 
 **Giro:** **← / →** no fijan el rumbo al instante. El casco toma velocidad de giro, al soltar sigue un poco y se pasa, y enderezar cuesta porque hay que frenar ese giro. La corriente pondera el esfuerzo: **llevar la proa hacia río arriba cuesta y dejarla caer río abajo, ayuda**. Si el agua pega en la proa por la izquierda, girar a la izquierda tarda entre dos y tres veces más que girar a la derecha. El lado difícil se invierte cuando la proa pasa justo por río arriba o por río abajo, porque la corriente empieza a pegar en el otro costado. En agua casi quieta no hay diferencia, y en un eddy cuenta la dirección del retorno. Se ajusta con `TURN_AGAINST` y `TURN_WITH` en `river_hull.gd`. Más adelante se suma la turbulencia.
 
@@ -92,7 +78,9 @@ Para verlo: **F5**, girar la proa de costado con **← / →**, soltar y no rema
 
 ## Corriente contra obstáculos (definido el 24 dic 2026)
 
-**Construido:** almohada, slide y desvío suave, planos, en todas las rocas. Adrian lo probó el 24 dic y pidió una almohada más retentiva y un slide más leve. Se ajustan en `river_rock.gd` con `PILLOW_BOUNCE` (rebote), `PILLOW_HOLD` (retención), `SLIDE_BOOST` (aceleración) y `strike_reach` (desde qué distancia se siente). Todas las rocas tienen silueta propia (`SHAPES`: ancha, diagonal, cuña, redonda y larga) y se chocan por sus caras. Lomo, hueco y volumen: sin construir. La fuerza no cambia todavía el tipo de fenómeno al mover el caudal con **Q**.
+**Construido:** almohada, slide y desvío suave, planos, en todas las rocas. Adrian lo probó el 24 dic y pidió una almohada más retentiva y un slide más leve. Se ajustan en `river_rock.gd` con `PILLOW_BOUNCE` (rebote), `PILLOW_HOLD` (retención), `SLIDE_BOOST` (aceleración) y `strike_reach` (desde qué distancia se siente). Todas las rocas tienen silueta propia (`SHAPES`: ancha, diagonal, cuña, redonda y larga) y se chocan por sus caras. Volumen: una prueba, en pausa. **Q** todavía no cambia el nivel del agua ni el tipo de fenómeno.
+
+**Retirado:** el lomo y el hueco de las rocas tapadas (27 dic 2026) y las rocas bajas de cara plana, con su eddy espumoso (28 dic 2026). Eran ensayos que no funcionaron. Lo que quedó en su lugar está en «Huecos». La tabla de abajo conserva la definición acordada.
 
 **Estela:** nace en los hombros, lo más ancho de la roca, y `EDDY_FENCE` (`river_current.gd`) regula cuánto cuesta entrar.
 
@@ -104,9 +92,87 @@ Acordado con Adrian. El ángulo se mide entre la corriente y la perpendicular a 
 | **Slide** | Igual, pero la corriente choca a más de 45° | Resbala por la cara y se acelera | Lo acompaña por el costado, un poco más rápido y casi sin tocar |
 | **Desvío suave** | Roca que sobresale, corriente suave | Se abre hacia los costados | Un slide muy débil, sin rebote |
 | **Lomo** | Roca apenas tapada o que sobresale poco, corriente fuerte | Pasa por encima, sin almohada ni slide | Con impulso y proa derecha pasa; lento o de costado roza y puede trabarse un momento |
+| **Eddy espumoso** | Roca que asoma muy poco o roza la superficie, o corriente media | La rodea y vuelve por detrás con mucha espuma | Como el reparo de otras rocas; más adelante, algo inestable |
 | **Hueco** | Detrás de un lomo | Cae y vuelve hacia la roca | Los chicos frenan; los grandes retienen y hay que remar o salir por un costado |
 
 - **De almohada a slide** se pasa de a poco alrededor de los 45°: en el medio hay una mezcla.
 - **Tapada o no** depende de la altura de cada roca y del caudal (**Q**). La misma roca puede ser almohada con poca agua y lomo con mucha.
 - **Volumen y vuelco** quedan para después. La almohada terminará siendo un relieve que puede volcar.
 - **Formas:** hay dos rocas de prueba en la recta larga (tecla **G**) y el resto del río reparte cinco siluetas, facetadas o redondeadas. `scatter_rocks` (`river_view.gd`) suma rocas después de la bahía con semilla fija y deja libres la franja profunda y el interior de los dos giros grandes. Las piedras de orilla no se chocan ni cambian el agua.
+
+## Desnivel
+
+El río baja en escalones cortos. `river_slope.gd` dice a qué altura está el agua en cada punto (`level`) y dibuja la caída. Cada escalón es un dato de `LEDGES` (`river_view.gd`): dónde está, cuánto baja, cuánto se proyectan sus puntas y, en una recta, qué brazo es más largo. La forma sale de reglas que valen para cualquier mapa:
+
+- Es una medialuna: el centro queda río arriba y los brazos bajan por las costas.
+- En una curva, el brazo largo va por la margen de afuera, más cuanto más cerrada es.
+- Si un brazo pisa al escalón que sigue, los dos se acortan.
+- El borde es quebrado.
+- **Bajadas:** entre dos rocas vecinas de la misma línea que sobresalen, el agua cae en una lengua lisa, apenas más oscura y sin espuma, que se afina río abajo. No tiene borde propio: se funde con lo que hay a cada lado y se dibuja con las mismas manchas de la corriente, en oscuro, que crecen y se deforman (`add_glide`, `river_surface.gd`; `glide_amount`, en el shader, dice cuánto oscurece). Sale de `open_mouths` (`river_slope.gd`): el paso tiene que medir entre 20 y 120 unidades (`TONGUE_GAP`), y cuanto más ancho, más larga la lengua. Entre una roca y un hueco no hay.
+
+Conviene separarlos de forma despareja: dos cerca y otros lejos, para que no parezcan una escalera. El kayak mide 68 unidades y unos 2,7 m, así que 10 cm son 2,5 unidades. `warp` tuerce la malla del agua para seguir la forma del borde.
+
+### Rocas sobre un escalón
+
+El mapa dice dónde va cada roca (`LEDGE_ROCKS`, `river_view.gd`) y si queda al ras. Lo que pasa ahí sale de reglas, y valen para cualquier roca que toque el borde (`take`, `river_slope.gd`):
+
+- **Sobresale:** parte el escalón. A los dos lados el agua se junta y corre más rápido (`jet` y `JET`, `river_rock.gd`), la caída es más abrupta y tiene más espuma (`bite`). Abajo queda el eddy de siempre.
+- **Al ras:** es parte del borde. El agua le pasa por encima sin desviarse, con un lomo leve (`HUMP`), y cae detrás, siguiendo su contorno. No se choca ni deja eddy: deja un hueco. Se ve bajo el agua.
+- **Dónde:** casi siempre cerca de la costa. Las que sobresalen no tapan la franja profunda; las que quedan al ras sí pueden ir ahí. Contra la costa, o están calzadas o dejan pasar al kayak: un hueco intermedio es una trampa (`tests/river_current.gd` lo controla).
+
+### Rocas de costa
+
+**Regla (Adrian):** toda roca de la costa, del tamaño que sea, se funde con ella: mitad en tierra y mitad en el agua. Lo hace `melt` (`river_view.gd`) con cualquier roca, venga del mapa, de un escalón o del sembrado:
+
+- Es de la costa si entre ella y la orilla no entra el kayak. Entonces se arrima y se clava.
+- Si es más alta que la barranca, sigue tierra adentro. Si es más baja, sale de la pared (`in_wall`).
+- Donde la barranca le da la espalda a la cámara, la tierra tapa la parte de abajo (`bank_sight`).
+- Las tapadas por el agua no entran en la regla.
+
+Falta charlar cómo sembrar para que se vea realista o arme el rápido que se busca.
+
+La grande, además de eso, angosta el cauce:
+
+Una roca que nace en tierra y se mete en el río (`HEADLANDS`, `river_view.gd`). Es una roca como las demás: el contorno que se ve es el que choca, desvía el agua y deja un eddy atrás. Además:
+
+- **Angosta el cauce:** `open_banks` da las márgenes que siente el agua. El canal profundo y la vena se corren al paso que queda, desde antes de la punta, y detrás se abren de a poco (`pinch`, `river_rock.gd`).
+- **Acelera el agua:** el mismo caudal por menos ancho corre más rápido. En la mitad del ancho iría al doble; una parte la toma la hondura (`SQUEEZE`, `river_current.gd`), y queda cerca de 1,6 veces, pareja de lado a lado.
+- **Apoya en tierra:** el cuerpo sigue tierra adentro y la barranca lo corta donde corresponde (`shore_cut`, `river_rock_solid.gd`).
+- **Dónde:** las muy altas, en la margen lejana; en la cercana taparían el paso. Las comunes van en las dos.
+- **Costa rocosa:** un tramo con las dos márgenes llenas de estas rocas, del tamaño de las grandes de siempre (radio 30 a 54), casi pegadas y con algún claro (`ROCKY_COAST` y `place_rocky_coast`, `river_view.gd`). Se chocan y hacen su eddy, pero no angostan el cauce: para eso tienen que tomar buena parte del ancho. Frente a una roca del medio se meten menos y dejan paso (`PASSAGE`). Detrás, en tierra, hay otras que son sólo dibujo.
+- **Después:** dos enfrentadas son un cañadón; el campo ya acepta las dos márgenes, pero falta probarlo. Adrian prevé una cámara más frontal para eso; todavía no se trabaja con cambios de cámara.
+
+### Huecos
+
+Detrás de toda roca tapada, sobre un escalón o en agua pareja, hay un hueco (`river_hole.gd`): el agua cae siguiendo el contorno de la roca, parte vuelve hacia ella y se llena de espuma.
+
+- **Fuerza:** sale del ancho de la roca y de lo que cae el agua. Los chicos frenan; en los grandes el agua vuelve y retienen. `GRIP` regula cuánto.
+- **Salida:** remando derecho se pasa. A la deriva, el agua escurre de a poco hacia los costados (`SPILL`) y termina soltando.
+- **El casco:** cada punta siente su agua, así que entrar torcido lo gira.
+- **Fuera de un escalón:** el agua sube apenas sobre la roca, cae detrás y recupera su altura. Cuanta más agua encima (`cover`), menos cae, menos retiene y menos se ve la roca: apenas una sombra (`veil`, `river_rock_sunken.gd`). Se colocan en `SUNKEN_ROCKS` (`river_view.gd`).
+- **Espuma con volumen:** en todo hueco, un colchón que se levanta detrás de la caída y se deshace río abajo en la espuma plana (`river_foam.gd` y su shader). Son capas apiladas que recortan los bultos con el mismo ruido y la misma velocidad que las manchas del agua, en tres tonos planos. `TALL` dice cuánto sube, `lumps` cuánto se despegan los bultos y `TILE` su tamaño; más fuerte el hueco, más alto. Es más alto en el medio y bajo en los costados, por donde el agua escapa. Los bultos ruedan río arriba y chocan contra la caída (`ROLL`), más rápido de lo que el agua empuja al kayak: es la única parte del dibujo que no copia la corriente. Lo que pasa la altura de la cubierta (`DECK`) tapa el casco. No cambia cuánto retiene. El borde se deshace en burbujas chicas (`fray`) y saltan gotas donde pega la caída (`spray`).
+- **El final de la espuma:** río abajo la espuma plana no termina en un borde fijo: el shader la corta en lenguas de distinto largo que cambian de a poco (`reach`, `river_surface.gdshader`; hasta dónde llega, `TAIL` en `add_boil`). Los trozos sueltos que corrían río abajo se probaron y se sacaron: a Adrian no le aportaban.
+- **Pendiente, la caída del bote (Adrian, 28 dic 2026):** en los huecos grandes el bote tiene que hundirse un poco justo donde termina la bajada y, si no se maniobra, quedar de costado y volcar. Es física: se trabaja después de lo visual.
+
+### Olas
+
+Olas quietas de clase 2 y 3: el agua pasa por adentro y ellas no viajan, pero se arman, se inclinan, rompen y se deshacen (`river_wave.gd`). La forma se calcula igual en el dibujo (`river_wave.gdshaderinc`) y en el código (`form`), así que el kayak siente la ola que se ve. Si se cambia una, hay que cambiar la otra.
+
+- **Dónde:** a la salida de cada roca grande de costa, donde el chorro se frena (`after`): el alto sale de la velocidad que pierde. Y donde las pida el mapa (`WAVES`, `river_view.gd`: lugar, alto y cuántas), siguiendo el camino de lo que flota.
+- **Forma:** triangular, la primera más alta y cada una menor que la anterior; alrededor, olitas chicas.
+- **Rompiente:** la espuma nace en la cresta y cae sobre la cara clara (`river_wave_foam.gdshader`). Salpica gotas (`river_wave_drops.gdshader`) y deja estelas blancas que se apagan hasta el color del agua.
+- **El bote:** subirla frena y bajarla acelera (`WAVE_PULL`, `river_hull.gd`). La espuma le saca lo que lo lleva y algo de remada (`FOAM_GRIP`, `FOAM_PADDLE`); con `FOAM_GRIP` arriba de 1 empuja apenas río arriba. Falta afinar los valores jugando.
+
+### Almohada y slide: el dibujo
+
+Una roca hace una cosa o la otra, según cuánto de su ancho recibe el agua de frente (`blunt`, `river_rock.gd`). Los dos aparecen sólo en rocas grandes, con corriente fuerte y donde se puede remar.
+
+- **Almohada:** cara ancha, de frente. Un colchón de la misma espuma que los huecos, más lento, apoyado contra la cara (`add_pillow`, `river_foam.gd`).
+- **Slide:** roca de punta, diagonal o redonda (`river_slide.gd`). El agua se monta sin romper, así que no hay espuma: una lámina transparente que nace en el vértice, donde trepa casi medio metro (`HEIGHT`), y baja hacia los dos lados. Termina donde empieza la espuma del *eddyline*, roca abajo (`add_tail`). En una roca alta moja el pie; en una baja pasa por arriba.
+- **Pendiente:** esto es dibujo. Lo que siente el bote sigue saliendo de `strike` (`river_rock.gd`), que todavía puede retener en una roca de punta. El slide va a servir de peralte y para boofear.
+
+**Quién tapa a quién:** una roca va delante del kayak según de qué lado de su cara está el bote (`hides_boat`, `river_view.gd`), no según su centro.
+
+Las rocas sueltas siguen la misma idea (`scatter_rocks`): la mayoría calzadas en la orilla, pocas adentro, y más grandes que chicas.
+
+La altura no cambia la corriente: un escalón de orilla a orilla la deja pareja y la encauzan las rocas. `iso` proyecta un punto a la altura del agua en ese lugar; `flat` proyecta formas sueltas, como el cuerpo de una roca, que se apoya entero a la altura de su centro.

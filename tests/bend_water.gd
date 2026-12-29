@@ -10,8 +10,6 @@ func check_bends() -> void:
 	root.add_child(lab)
 	var view = lab.get_node("RiverView")
 	view.set_physics_process(false)
-	var probe = view.Probe.new()
-	probe.release(view)
 	var eddy = view.bends.eddy
 	var dt := 1.0 / 30
 	# Entrar a la curva desde aguas arriba, no colocar el bote en el eddy.
@@ -63,12 +61,12 @@ func check_bends() -> void:
 	var exposed_s: float = view.RIGHT_START + view.ARC + view.EXIT_RUN + 0.55 * view.ARC
 	var exposed := Vector2(exposed_s, view.bank_y_at(exposed_s, view.FAR_EDGE) + 60)
 	ok = ok and view.Bed.depth_at(view, quiet.x, quiet.y) == view.Bed.depth_at(view, exposed.x, exposed.y)
-	for kayak: bool in [true, false]:
-		var v: Vector2 = view.kayak_water(quiet) if kayak else probe.field.velocity(view, quiet.x, quiet.y)
-		var main: Vector2 = view.kayak_water(Vector2(s, 0)) if kayak else probe.field.velocity(view, s, 0)
-		var open: Vector2 = view.kayak_water(exposed) if kayak else probe.field.velocity(view, exposed.x, exposed.y)
-		ok = ok and v.dot(view.base_velocity(s, quiet.y)) > 0 and v.length() < main.length() * 0.10
-		ok = ok and open.length() > view.current_speed * 0.5
+	var v: Vector2 = view.kayak_water(quiet)
+	ok = ok and v.dot(view.base_velocity(s, quiet.y)) > 0 and v.length() < view.kayak_water(Vector2(s, 0)).length() * 0.10
+	# El cauce solo: las rocas de esa orilla frenan el agua que tienen cerca.
+	var bare = view.Field.new()
+	bare.configure(view, [], view.bends, true)
+	ok = ok and bare.velocity(view, exposed.x, exposed.y).length() > view.current_speed * 0.5
 	print("Segundo bajo a ×1: %.2f unidades/s" % view.kayak_water(quiet).length())
 	view.downstream = quiet.x
 	view.cross_stream = quiet.y
@@ -76,7 +74,7 @@ func check_bends() -> void:
 	var passive := quiet
 	for tick in 300:
 		view._physics_process(dt)
-		passive = probe.field.drift(view, passive, dt)
+		passive = view.water.drift(view, passive, dt)
 	ok = ok and view.downstream > s and passive.x > s
 	ok = ok and passive.distance_to(Vector2(view.downstream, view.cross_stream)) < 1.0
 	if not ok:

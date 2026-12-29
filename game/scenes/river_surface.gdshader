@@ -19,13 +19,17 @@ uniform float tongue_calm = 0.10;
 // Cuánto se juntan las marcas en el borde de un reparo (la eddyline).
 uniform float line_amount = 0.21;
 
+// El agua lisa de una bajada: tono y cuánto oscurece.
+uniform vec3 glide_tone : source_color = vec3(0.10, 0.35, 0.42);
+uniform float glide_amount = 0.22;
+
 const float TILE = 165.0; // Unidades de suelo que cubre la textura.
 const float CYCLE = 1.3; // Segundos que un dibujo viaja antes de renovarse.
 
 varying vec2 ground;
 varying vec2 flow;
 varying float shore;
-varying vec4 struck; // Almohada, slide, fuerza de la corriente y si es la franja de una roca.
+varying vec4 struck; // Almohada, slide, fuerza de la corriente y si es la franja de una roca (1) o agua lisa (2).
 varying vec4 line; // Distancia al borde, cuánto se nota y su dirección.
 
 void vertex() {
@@ -80,12 +84,26 @@ void fragment() {
 	float foam = foam_amount * max(gathered, loose);
 	float grain = 62.0; // Tamaño de las burbujas.
 	float dense = 0.0;
-	if (struck.w > 0.5) { // Franja junto a una roca: sólo espuma.
+	if (struck.w > 0.5) { // Junto a una roca, sólo espuma.
 		COLOR = vec4(0.96, 0.99, 0.98, 0.0);
 		gathered = struck.x;
+		// El final de la espuma de un hueco: en algunos lados llega lejos y en otros
+		// se corta antes, y eso cambia de a poco mientras corre.
+		vec2 slow = flow_time * vec2(0.045, 0.03);
+		float reach = 0.7 * texture(noise, ground / 190.0 + slow).r;
+		reach += 0.3 * (texture(noise, (ground - drift * (a - 0.5) * CYCLE) / 80.0).r * wa
+			+ texture(noise, (ground + vec2(29.0, 53.0) - drift * (b - 0.5) * CYCLE) / 80.0).r * wb);
+		gathered *= 1.0 - struck.y * smoothstep(0.62, 0.36, reach);
 		foam = foam_amount * gathered;
 		grain = 40.0;
 		dense = 0.16 * smoothstep(0.1, 0.5, foam);
+	}
+	if (struck.w > 1.5) {
+		// Las mismas manchas de la corriente, en oscuro: en el medio crecen hasta
+		// juntarse y hacia los costados se achican y desaparecen.
+		float reach = mix(0.30, -0.09, smoothstep(0.0, 1.0, struck.x));
+		COLOR = vec4(glide_tone, glide_amount * smoothstep(reach, reach + 0.02, n));
+		foam = 0.0;
 	}
 	if (foam > 0.03) {
 		float bubbles = drawn_water(ground - drift * (a - 0.5) * CYCLE, stretch * 0.25, grain) * wa

@@ -19,13 +19,21 @@ func matches(view, water: Callable) -> bool:
 	var arrays: Array = layer.skin.surface_get_arrays(0)
 	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
 	var ground: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
-	var sections := ceili(view.REACH_LENGTH / layer.STEP)
+	# Las secciones parejas y las que marcan los escalones, como en la malla.
+	var count := ceili(view.REACH_LENGTH / layer.STEP)
+	var sections: Array = view.slope.breaks()
+	for i in count + 1:
+		sections.append(view.REACH_LENGTH * i / count)
+	sections.sort()
+	if ground.size() < sections.size() * layer.ROWS:
+		return false
 	var worst := 0.0
-	for i in range(1, sections, 7):
+	for i in range(1, sections.size() - 1, 7):
 		for row in range(1, layer.ROWS - 1, 5):
 			var k: int = i * layer.ROWS + row
-			var s: float = view.REACH_LENGTH * i / sections
+			var s: float = sections[i]
 			var y := lerpf(view.bank_y_at(s, view.FAR_EDGE), view.bank_y_at(s, view.NEAR_EDGE), row / float(layer.ROWS - 1))
+			s = view.slope.warp(s, y)
 			if ground[k].distance_to(view.river_point(s, y)) > 0.1:
 				return false
 			var shown: Vector2 = (Vector2(colors[k].r, colors[k].g) * 2.0 - Vector2.ONE) * layer.TOP_SPEED
@@ -44,6 +52,8 @@ func edges_marked(view) -> bool:
 			ok = ok and absf(line.x) < 0.01 and line.y > 0.0
 		# El borde nace en los hombros: lo más ancho de la roca, a los costados.
 		for side: float in [-1.0, 1.0]:
+			if side == rock.rooted:
+				continue # De ese lado la roca sigue tierra adentro.
 			var birth: Vector2 = rock.wake_point(0, side) - rock.at
 			for p: Vector2 in rock.outline:
 				ok = ok and side * birth.y >= side * p.y - 0.001
@@ -57,21 +67,28 @@ func edges_marked(view) -> bool:
 	ok = ok and absf(canal.x) < 0.01 and canal.y > 0.9
 	ok = ok and view.bay_shelter(Vector2(1160, -145)) > 0.4 and view.bay_shelter(Vector2(1160, -145)) < 0.6
 	ok = ok and layer.eddyline(view, view.water, Vector2(1160, -145)).y > 0.9
-	# En la recta larga, lejos de rocas, no hay ningún borde.
-	return ok and layer.eddyline(view, view.water, Vector2(2540, 0)).y == 0.0
+	# Antes de la costa rocosa, lejos de rocas, no hay ningún borde.
+	return ok and layer.eddyline(view, view.water, Vector2(2450, 0)).y == 0.0
 
 
-# La transparencia separa o junta los tonos del fondo, sin tocar la profundidad.
-func clarity_only_paints(view) -> bool:
-	var depth: float = view.Bed.depth_at(view, 1160, 0)
-	var contrast := []
-	for clarity: float in [0.0, 0.4, 1.0]:
-		view.water_clarity = clarity
-		var shallow: Color = view.Bed.tone(1, clarity)
-		contrast.append(shallow.get_luminance() - view.Bed.tone(3, clarity).get_luminance())
+# Lo hundido de las rocas se ve a través del agua, salvo que sea opaca.
+func sunken_rocks_show(view) -> bool:
+	var shown: bool = view.surface_layer.bases != null
+	view.water_clarity = 0.0
+	var hidden: bool = view.surface_layer.bases == null
 	view.water_clarity = 1.0
-	return (is_zero_approx(contrast[0]) and contrast[0] < contrast[1] and contrast[1] < contrast[2]
-		and view.Bed.depth_at(view, 1160, 0) == depth)
+	return shown and hidden and view.surface_layer.bases != null
+
+
+# Una roca hace almohada si recibe el agua de frente y slide si la parte; nunca las dos.
+func pillows_and_slides(view) -> bool:
+	var ok := true
+	var count := Vector2i.ZERO
+	for rock in view.rocks:
+		count += Vector2i(int(rock.pillow > 0.0), int(rock.slick > 0.0))
+		ok = ok and not (rock.pillow > 0.0 and rock.slick > 0.0)
+	print("Rocas con almohada: %d; con slide: %d" % [count.x, count.y])
+	return ok and count.x > 0 and count.y > 0
 
 
 func check_surface() -> void:
@@ -81,17 +98,12 @@ func check_surface() -> void:
 	view.set_physics_process(false)
 	var ok := matches(view, func(s, y): return view.kayak_water(Vector2(s, y)))
 	ok = edges_marked(view) and ok
-	ok = clarity_only_paints(view) and ok
+	ok = sunken_rocks_show(view) and ok
+	ok = pillows_and_slides(view) and ok
 	# El caudal acelera el reloj, sin rehacer la malla.
 	var skin = view.surface_layer.skin
 	press(view, KEY_Q)
 	ok = ok and view.surface_layer.skin == skin and is_equal_approx(view.surface_layer.discharge(view), 1.35)
-	ok = matches(view, func(s, y): return view.kayak_water(Vector2(s, y))) and ok
-	# Cada modo del ensayo muestra su propia agua.
-	press(view, KEY_B)
-	press(view, KEY_V)
-	ok = matches(view, func(s, y): return view.base_velocity(s, y)) and ok
-	press(view, KEY_B)
 	ok = matches(view, func(s, y): return view.kayak_water(Vector2(s, y))) and ok
 	if not ok:
 		push_error("La superficie no muestra la corriente que mueve al bote.")

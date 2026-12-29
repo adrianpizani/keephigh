@@ -67,11 +67,3 @@ func eddyline(p: Vector2) -> Dictionary:
 		"strength": smoothstep(0.1, 0.6, side),
 		"along": (Vector2(side, -spin * u.x) * axes).normalized(),
 	}
-
-
-func draw(view, origin := Vector2.ZERO) -> void:
-	var ring := PackedVector2Array()
-	for i in 64:
-		var p := point_at(Vector2.from_angle(TAU * i / 64.0))
-		ring.append(view.iso(origin + view.river_point(p.x, p.y), 0))
-	view.draw_colored_polygon(ring, Color(0.66, 0.84, 0.8, 0.18))

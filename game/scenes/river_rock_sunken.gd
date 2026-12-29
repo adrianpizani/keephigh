@@ -3,6 +3,7 @@ extends RefCounted
 
 # Dibuja la parte de cada roca que queda bajo el agua, entre el fondo y la piel
 # del río. La forma la da `river_rock_solid.gd`; acá se busca hasta dónde baja.
+# Cuánto se ve lo dice `water_clarity`, en `river_view.gd`.
 const Solid := preload("res://scenes/river_rock_solid.gd")
 const VISIBLE := 0.52 # Cuánto se ve la piedra apenas entra al agua, en agua clara.
 const FADE := 30.0 # Hondura en la que se pierde.
@@ -38,24 +39,16 @@ static func place(solid: Solid, column: Array, depth: float) -> Vector2:
 	return solid.section(column[0], -depth).lerp(solid.section(column[1], -depth), column[2])
 
 
-# Baja por la cara hasta tocar el fondo. Con `seen`, termina antes si una terraza
-# más alta, entre la roca y la cámara, tapa lo que sigue.
-func dive(view, rock, column: Array, seen: bool) -> float:
+# Baja por la cara hasta tocar el fondo.
+func dive(view, rock, column: Array) -> float:
 	var solid: Solid = rock.solid_in(view)
 	var depth := 0.0
 	while depth < view.Bed.DEPTH[-1]:
 		depth += Solid.DIVE
 		var offset := place(solid, column, depth)
-		var floor_depth := depth_at(view, rock.at + view.river_rate(rock.at, offset))
+		var floor_depth := depth_at(view, view.river_beside(rock.at, offset))
 		if floor_depth <= depth:
 			return maxf(floor_depth, depth - Solid.DIVE)
-		if seen:
-			for level: float in view.Bed.DEPTH:
-				if level >= depth:
-					break
-				var nearer := offset + Vector2.ONE * (depth - level + 0.5)
-				if depth_at(view, rock.at + view.river_rate(rock.at, nearer)) <= level:
-					return depth - Solid.DIVE
 	return view.Bed.DEPTH[-1]
 
 
@@ -63,15 +56,19 @@ func build(view, rocks: Array) -> ArrayMesh:
 	var points := PackedVector2Array()
 	var colors := PackedColorArray()
 	var sorted := rocks.duplicate()
-	sorted.sort_custom(func(a, b): return view.iso(view.river_point(a.at.x, a.at.y), 0).y < view.iso(view.river_point(b.at.x, b.at.y), 0).y)
+	sorted.sort_custom(func(a, b): return view.flat(view.river_point(a.at.x, a.at.y), 0).y < view.flat(view.river_point(b.at.x, b.at.y), 0).y)
 	for rock in sorted:
+		if rock.perched > 0.0:
+			continue
 		add_rock(view, rock, points, colors)
+		if rock.flush:
+			add_top(view, rock, points, colors)
 	return Solid.to_mesh(points, colors)
 
 
 func add_rock(view, rock, points: PackedVector2Array, colors: PackedColorArray) -> void:
 	var solid: Solid = rock.solid_in(view)
-	var center: Vector2 = view.river_point(rock.at.x, rock.at.y)
+	var center: Vector2 = view.iso(view.river_point(rock.at.x, rock.at.y), 0)
 	var downs := columns(solid)
 	var count := downs.size()
 	var front := solid.facing(view)
@@ -81,11 +78,11 @@ func add_rock(view, rock, points: PackedVector2Array, colors: PackedColorArray) 
 	for i in count:
 		var next := (i + 1) % count
 		# Sólo las caras que miran a la cámara.
-		if (view.iso(place(solid, downs[i], 0.0), 0).x - view.iso(place(solid, downs[next], 0.0), 0).x) * front <= 0.0:
+		if (view.flat(place(solid, downs[i], 0.0), 0).x - view.flat(place(solid, downs[next], 0.0), 0).x) * front <= 0.0:
 			continue
 		for k: int in [i, next]:
 			if ends[k] < 0.0:
-				ends[k] = dive(view, rock, downs[k], true)
+				ends[k] = dive(view, rock, downs[k])
 		var corner: int = downs[i][0]
 		var after: int = downs[i][1]
 		for ring in range(solid.surface_ring, solid.edges[corner].size() - 1):
@@ -102,10 +99,10 @@ func add_rock(view, rock, points: PackedVector2Array, colors: PackedColorArray) 
 					var from: float = -lerpf(solid.edges[corner][ring][1], solid.edges[after][ring][1], t)
 					var to: float = -lerpf(solid.edges[corner][ring + 1][1], solid.edges[after][ring + 1][1], t)
 					var end: float = ends[spot[0]]
-					var depth := minf(end, lerpf(from, to, (half + spot[1]) * 0.5))
+					var depth := clampf(lerpf(from, to, (half + spot[1]) * 0.5), minf(rock.cover, end), end)
 					tallest = maxf(tallest, end - minf(end, lerpf(from, to, half * 0.5)))
-					quad.append(view.iso(center + place(solid, down, depth), -depth))
-					shades.append(through_water(view, tint, depth, end))
+					quad.append(center + view.flat(place(solid, down, depth), -depth))
+					shades.append(through_water(view, view.Bed.WATER.lerp(tint, veil(rock)), depth))
 				if tallest <= 0.0:
 					break
 				for k: int in [0, 1, 2, 0, 2, 3]:
@@ -113,10 +110,27 @@ func add_rock(view, rock, points: PackedVector2Array, colors: PackedColorArray) 
 					colors.append(shades[k])
 
 
+# La cara de arriba de una roca tapada: cuanta más agua encima, menos se ve.
+func add_top(view, rock, points: PackedVector2Array, colors: PackedColorArray) -> void:
+	var solid: Solid = rock.solid_in(view)
+	var center: Vector2 = view.iso(view.river_point(rock.at.x, rock.at.y), 0)
+	var count := solid.edges.size()
+	var peak: Vector2 = Vector2.from_angle(rock.at.x) * rock.radius * 0.25 # Cada una, su arista.
+	for i in count:
+		var a: Vector2 = solid.section(i, -rock.cover)
+		var b: Vector2 = solid.section((i + 1) % count, -rock.cover)
+		var light := 0.8 + 0.2 * roundf((a + b).normalized().dot(Vector2.from_angle(-1.3)))
+		for p: Vector2 in [peak, a, b]:
+			points.append(center + view.flat(p, -rock.cover))
+			colors.append(view.Bed.WATER.lerp(Solid.stone(light), 0.62 * view.water_clarity * veil(rock)))
+
+
+# Una roca del todo tapada se ve más apagada, de la cima al fondo.
+static func veil(rock) -> float:
+	return exp(-rock.cover / 5.0)
+
+
 # Cuanto más hondo, más se parece al agua; en agua turbia se pierde enseguida.
-static func through_water(view, tint: Color, depth: float, end: float) -> Color:
-	var level := 1
-	while level < view.Bed.DEPTH.size() - 1 and view.Bed.DEPTH[level] < end:
-		level += 1
+static func through_water(view, tint: Color, depth: float) -> Color:
 	var clear: float = view.water_clarity * exp(-depth / FADE / maxf(0.05, view.water_clarity))
-	return view.Bed.tone(level, view.water_clarity).lerp(tint, VISIBLE * clear)
+	return view.Bed.WATER.lerp(tint, VISIBLE * clear)

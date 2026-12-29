@@ -270,19 +270,138 @@ Pedido de Adrian el 23 dic 2026, al terminar la etapa 1: mejorar cómo se ve el 
 
 **Desafío anotado por Adrian:** dibujar lo que sobresale de la superficie (olas, huecos, almohadas). Propuesta: levantar los puntos de la malla del agua, que ya se proyecta en isométrico, y pintar cada cara con pocos tonos planos según su inclinación. Probarlo primero con una sola ola.
 
+**29 dic 2026 · Cierre de la etapa de features.** El río tiene olas, huecos, almohadas, slides, *eddylines*, escalones y costa rocosa, todo con reglas que sirven para otros mapas ([`04-river-model.md`](04-river-model.md)). Adrian los dio por buenos por ahora: alcanzan para un río creíble.  
+**Sigue:** cómo afecta cada feature al bote (choque, retención, empuje; caída y vuelco en los huecos grandes; peralte y boof con el slide), movimientos nuevos y otras dinámicas del juego. En paralelo, embellecer el resto de la escena: Adrian dice qué dibujar.
+
 ### Corriente contra obstáculos
 
 Forma parte de la etapa 2 (Rocas). Definición en [`04-river-model.md`](04-river-model.md). Orden acordado el 24 dic 2026:
 
 1. **Almohada y slide:** corriente y marcas planas, con dos rocas de prueba.
-2. **Lomo y hueco:** altura de roca, nivel según el caudal, paso por encima y retención.
-3. **Volumen** de los cuatro fenómenos.
+2. **Lomo, hueco y eddy espumoso** ← *retirados: lomo y hueco el 27 dic 2026; las rocas bajas de cara plana y su eddy espumoso, el 28*: siete rocas bajas de altura fija, casi todas al costado y tres en la lengua. Decide la altura junto con la fuerza de la corriente. Después: que **Q** cambie el nivel y tape o descubra rocas. La inestabilidad queda para más adelante.
+3. **Volumen** de los cuatro fenómenos ← *en pausa (27 dic 2026)*: antes hace falta desnivel, ver [Desnivel del río](#desnivel-del-río).
+
+**27 dic 2026 · Hueco con volumen.** Referencia aportada por Adrian: [«15 River Features», de Paddle Education](https://www.youtube.com/watch?v=h7GnKQaKyiE), desde 1:42.  
+**Qué se probó:** `HOLE_VOLUME := true` en `river_view.gd`, **F5**, **G** cuatro veces. Pasar remando derecho y después a la deriva. El agua sube lisa y oscura por la roca, cae al valle y choca con un colchón de espuma de borde neto; una franja verdosa (los borbotones) marca hasta dónde el agua vuelve. El kayak sube, cabecea y se inclina con la superficie. El hueco es recto; los demás siguen planos y con las esquinas río arriba.  
+**Qué observé:** en capturas fijas, la caída y el colchón se distinguen y el rulo no tapa el fondo, porque ahí el río baja hacia la cámara. Adrian lo jugó: le gustó la inclinación del kayak y el agua acelerada, pero el dibujo se aparta demasiado del resto del mapa.  
+**Decisión:** sin consolidar. El código se borró en la limpieza del mismo día. Se rehace sobre escalones con piedras, con los tonos planos y bordes netos del resto.
+
+### Desnivel del río
+
+Acordado el 27 dic 2026, antes de seguir con lomos, huecos y olas. Un laboratorio aparte, recto y casi sin features, compara dos perfiles con el mismo desnivel total.
+
+**27 dic 2026 · Dos pruebas de desnivel** (jugadas).  
+**Qué probar:** **F5**, **P**. **1**, pendiente constante; **2**, tres rampas con remansos. **C** cambia hacia dónde corre el río en pantalla, **D** el desnivel, **Z** aleja la cámara. Bajar a la deriva y después remando.  
+**Pregunta:** ¿se siente que el río baja, y con cuál de los dos? ¿Se lee en los tres sentidos?  
+**Qué observé:** en capturas fijas, la pendiente constante casi no se distingue de un río plano; los escalones se leen en los tres sentidos. Adrian lo jugó: los escalones se sienten mucho mejor y la aceleración de la bajada, bien; las márgenes que se angostaban y abrían en cada rampa se veían raras.  
+**Decisión:** escalones para este río. La pendiente constante se guarda para ríos tipo *creek*. Las márgenes no se ondulan.
+
+**28 dic 2026 · Rocas en los escalones** ← *lista para jugar*.  
+**Regla (Adrian):** casi siempre hay más rocas cerca de la costa, y una grande arma mejores rápidos que muchas chicas. Sobre el escalón, la que sobresale hace dos slides, lo acentúa y deja un eddy abajo; la que queda al ras pasa a ser parte de la línea, con un lomo leve, y el agua cae detrás.  
+**Qué probar:** **F5**, **H**. En el primero, pasar por cada lado de la roca grande y por encima de la que está al ras.  
+**Pregunta:** ¿el chorro de los costados se siente? ¿Se distingue la que se puede pasar por encima de la que no?  
+**Qué observé:** sin remar, las once largadas de **H** pasan. Con las rocas grandes en el canal de las curvas el kayak quedaba atrapado contra la costa; se corrieron y quedó como regla. Todavía no probado jugando.  
+**Falta:** rocas superpuestas que formen conjuntos, y decidir si una roca al ras roza el casco.
+
+**28 dic 2026 · Bajadas y huecos** ← *lista para jugar*.  
+**Pedido (Adrian):** las bajadas no van al azar sino entre obstáculos de la misma línea; los huecos detrás de las rocas al ras gustaron mucho y les faltaba espuma y retención; probar alguno fuera de un escalón, con la roca más sumergida.  
+**Qué probar:** **F5**, **G** tres veces: roca bien sumergida, roca apenas tapada y escalón con muchas rocas. En cada hueco, pasar remando derecho, a la deriva y de costado.  
+**Pregunta:** ¿retiene lo justo? ¿Se nota la diferencia entre la honda y la apenas tapada? ¿La bajada invita a pasar por ahí?  
+**Qué observé:** remando derecho por el medio se pasan todos en unos 3 segundos; a la deriva, el más fuerte demora unos 8. Detrás de la roca grande del primer escalón el kayak a la deriva puede quedar en el eddy, no en el hueco.  
+**Qué dijo Adrian:** las bajadas están bien ubicadas, pero parecían un cono fijo; tienen que ser apenas más oscuras y fundirse con lo que tienen al lado, con las mismas manchas de la corriente y sólo entre dos rocas que sobresalen (corregido). Los huecos de los escalones se asemejan; los del medio de la corriente se ven planos: la roca se tiene que ver mucho menos (corregido) y la espuma, con volumen. Las bajadas corregidas: «Me gusta!!».  
+
+**28 dic 2026 · Roca de costa** ← *jugada: «se siente perfecto»*.  
+**Pedido (Adrian):** una gran roca mitad en la costa y mitad en el río, que ocupe la mitad del cauce y acelere el agua. Después, llevar la idea a cañadones y a rocas más chicas.  
+**Qué probar:** **F5**, **G** una vez. Pasar a la deriva, remando, y entrar al eddy de atrás.  
+**Pregunta:** ¿se siente que acelera? ¿Es demasiado? ¿La roca se ve parte de la costa?  
+**Qué observé:** el agua pasa de unas 75 a unas 125 unidades por segundo en el paso. A la deriva, si se entra por el lado de la roca, el eddy de atrás atrapa el kayak. Para hacer lugar se corrió una roca de 665 a 1235.  
+**Qué dijo Adrian:** la aceleración está bien; la roca, «fantástica, se siente perfecto». Pidió usarla de patrón para una costa rocosa.
+
+**28 dic 2026 · Costa rocosa** ← *jugada: «está perfecto»*.  
+**Qué probar:** **F5**, **G** dos veces. La recta larga, con rocas en las dos márgenes y las dos de prueba en el medio.  
+**Pregunta:** ¿se ve natural? ¿Sobran o faltan rocas? ¿Deja lugar para maniobrar?  
+**Qué observé:** remando se pasa siempre; a la deriva, 5 de 6 largadas, y la otra queda detrás de la primera roca del medio.
+
+**28 dic 2026 · Toda roca de la costa se funde** ← *lista para jugar*.  
+**Pedido (Adrian):** de ahora en más, cualquier roca de la costa sigue el patrón, sin importar el tamaño.  
+**Qué probar:** recorrer el río entero mirando las orillas, sobre todo los escalones.  
+**Pregunta:** ¿alguna se ve apoyada o cortada en vez de fundida?  
+**Después:** charlar cómo sembrar, para que sea realista o arme el rápido que se quiere.
+
+**28 dic 2026 · Fondo visible en lo somero** ← *listo para mirar*.  
+**Pedido (Adrian):** que la primera terraza de profundidad tenga algún grado de visibilidad, por la transparencia del agua.  
+**Pregunta:** ¿se ve lo justo, o es mucho o poco? ¿Ayuda a leer por dónde está hondo?  
+**Qué dijo Adrian:** la primera versión, con muchas piedras planas, «no está tan mal», pero prefiere menos, más reales y con volumen como el resto. Tiende al realismo y pide que le avisen si se pasa o si afecta el rendimiento.  
+**Ahora:** pocas piedras facetadas sobre arena suave. Se arman una sola vez, así que cuestan menos que las planas.
+
+**28 dic 2026 · Espuma con volumen** ← *lista para jugar*.  
+**Pedido (Adrian):** probarla en un hueco y, si sale bien, agregarla en varios lugares.  
+**Qué probar:** **F5**, **G** dos veces: la roca apenas tapada. Pasar por el medio y quedarse un rato en la espuma.  
+**Pregunta:** ¿parece espuma con cuerpo? ¿Se nota que vuelve hacia la roca? ¿Se sigue viendo bien el kayak cuando lo tapa?  
+**Qué dijo Adrian:** de la primera versión, «me gusta bastante, pero tiene muchísimo para mejorar». Aprobó cuatro cambios, ya hechos: rueda hacia la roca, es más alta en el medio, choca despareja contra la caída y tapa parte del casco.  
+**Qué observé:** en capturas se lee como espuma y el casco queda metido en ella. De la segunda dijo «me empieza a gustar» y pidió bordes más difusos, partículas chicas y trozos que corran río abajo y desaparezcan. Los primeros trozos no le gustaron: se probaron con el deshilachado de la *eddyline* y tampoco; se sacaron, y en su lugar el final de la espuma plana es más orgánico. Pidió llevar el colchón a todos los huecos (hecho). También anotó cómo se tiene que sentir un hueco grande: ver «Huecos», en `04-river-model.md`.
+
+**28 dic 2026 · Forma de los escalones** ← *jugada: «no está tan mal», se sigue con esto*.  
+**Por qué:** Adrian pidió que no sean líneas rectas ni se sientan como tres escalones iguales: medialunas proyectadas sobre las costas, sobre la margen amplia en las curvas, y en las rectas algunos cerca y otros lejos.  
+**Qué probar:** **F5**, **H** recorre los once. ¿Se leen como un desnivel natural? ¿Las bocas invitan a pasar por ahí?  
+**Qué observé:** en capturas fijas ya no parecen una escalera. Todavía no probado jugando.  
+**Sigue:** poblarlos de rocas y usar algunos, en pequeña medida, para huecos.
+
+**27 dic 2026 · Limpieza y escalones mínimos en todo el río** ← *superada por la forma nueva*.  
+**Por qué:** Adrian notó una ralentización fuerte. En el tramo del escalón, un cuadro tardaba unos 130 ms. Se calculaban siempre los trazos de las boyas, se revisaban todas las rocas seis veces por cuadro y la altura del agua junto al escalón era cara de calcular.  
+**Qué salió:** boyas y sus trazos, laboratorio de desnivel, vista **L**, lomos y huecos, rampas largas con su aceleración, dibujo de las terrazas y el kayak viejo en 2D. Las cuatro rocas tapadas también.  
+**Qué queda:** la profundidad, sin dibujarse, y la parte hundida de las rocas, visible según `water_clarity`. Adrian: hace falta algún grado de transparencia, porque los bajos se van a llenar de rocas sumergidas y otras que asoman poco.  
+**Qué probar:** **F5**, **H** recorre los diez escalones. ¿Va fluido? ¿Los grupos de tres se leen como un rápido suave?  
+**Qué observé:** un cuadro tarda unos 2 ms en todo el río. Todavía no probado jugando.
+
+**27 dic 2026 · Escalón mínimo en el río** ← *jugado: «no está mal»*.  
+**Qué probar:** **F5**, **H**. El primer salto deja antes de un escalón de 10 cm que cruza entre las rocas de la distancia 5340. Está en `LEDGES` (`river_view.gd`). Escala: el kayak mide 68 unidades y unos 2,7 m, así que 10 cm son 2,5 unidades.  
+**Pregunta:** ¿se nota sin parecer una línea pintada? ¿Queda bien entre las rocas?  
+**Referencias de Adrian:** [entrar y salir de la corriente](https://www.youtube.com/watch?v=4SjEdoLFLtw) y [giro en S](https://www.youtube.com/watch?v=ERHH35N5AGw). En las imágenes, los desniveles chicos son líneas quebradas entre piedras grandes: agua lisa arriba, espuma abajo y un reparo detrás de cada piedra. Las maniobras quedan para después.  
+**Decisión:** un escalón que ocupa todo el ancho no desvía la corriente, que sigue pareja. La encauzan las rocas. Las costas se mantienen isométricas: un plano de tierra y una barranca vertical; las realistas, con playa y ondas, se descartaron.
+
+**27 dic 2026 · Combinaciones y márgenes nuevas** ← *jugada: «no están tan mal»; las costas no gustaron*.  
+**Qué probar:** **F5**, **P** (abre en **4**). **H** salta de grupo en grupo: tres cortitos, media luna, diagonal y combinados. **D** cambia la altura de todos; **C**, hacia dónde corre.  
+**Pregunta:** ¿qué formas quedan? ¿Los cortitos dejan lugar para piedras? ¿Las márgenes van bien?  
+**Qué observé:** en capturas fijas las formas se distinguen en los tres sentidos. Todavía no probado jugando.  
+**Alcance (Adrian):** se trabaja la física de clase 1, 2 y 3; nada de saltos grandes (3+ a 6). El desnivel importa mucho más que las terrazas de profundidad, que probablemente se saquen: este recorrido ya va sin ellas. El cabeceo queda como está por ahora.  
+**Falta:** piedras para armar huecos y eddies.
+
+**27 dic 2026 · Escalones cortos, sólo en el laboratorio** ← *jugada: «muchísimo mejor, es por acá»*.  
+**Por qué:** a Adrian no le gustó cómo se ve la rampa larga del río principal. Propuso marcar el desnivel como las terrazas de profundidad.  
+**Qué probar:** **F5**, **P** (**3**). Comparar con **2** y girar con **C**. Cada rampa se parte en cuatro quiebres cortos y desparejos, con cara plana, filo claro y espuma al pie. La velocidad del agua es la misma que en **2**. Cuando el río se aleja, los quiebres son más tendidos para que el agua de arriba no los tape.  
+**Qué dijo Adrian:** los desniveles están bien; las terrazas de profundidad se ven raras encima y las márgenes también.  
+**Qué observé:** en capturas fijas los quiebres se distinguen en los tres sentidos; donde se aleja son más suaves.
+
+**27 dic 2026 · Escalones en el río principal** ← *jugada; no gustó cómo se ve*.  
+**Qué probar:** **F5**, **H** deja antes de cada escalón (son tres). Bajar a la deriva, remando y entrando de costado; intentar remontar.  
+**Pregunta:** ¿se sienten parte del río? ¿El remanso de abajo da respiro?  
+**Qué observé:** en capturas fijas se integran bien. Las rocas y las pruebas fijas quedaron donde estaban. Todavía no probado jugando.  
+**Por definir en la bajada:**
+
+- Si la pendiente empuja por sí misma y cuánto cuesta remontar. Hoy sólo cuenta la velocidad del agua.
+- La lengua en V que marca la entrada y las olas donde el chorro llega al remanso.
+- Los reparos a los lados del chorro, abajo del escalón.
+- Qué pasa al bajar de costado.
+- Rocas, lomos y huecos sobre la rampa: hoy no hay ninguna.
+- Cuántos escalones, dónde y de qué altura; si **Q** los suaviza.
+
+### Pendientes para la revisión
+
+Anotados el 28 dic 2026 a pedido de Adrian, para revisarlos al terminar con los desniveles. El río de prueba define cómo funciona cada fenómeno; los mapas van a usar esas definiciones. Falta:
+
+- **Cauce:** su forma y sus dos curvas están escritas en `river_view.gd`; deberían ser datos del mapa.
+- **Reparos de curva:** el eddy y el agua calma están colocados a mano para esas dos curvas (`bend_water.gd`); deberían salir de la forma de cualquier recodo.
+- **Bahía:** es un caso único.
+- **Desnivel y kayak:** un escalón sólo cambia la altura del agua. Falta definir qué le hace al bote según cuánto baja y con qué ángulo y velocidad llega.
+- **Conjuntos de rocas:** superpuestas, formando un solo cuerpo. Falta definir cómo las rodea el agua.
+- **Rocas del fondo:** ya hay rocas sumergidas que arman huecos. Las que sólo se ven en el fondo no existen todavía; hacen falta para poblar los bajos.
 
 ### Rocas apoyadas en el lecho
 
 Pedido de Adrian el 24 dic 2026. Antes la parte hundida se dibujaba igual de corta en cualquier profundidad, y en las terrazas media y profunda las rocas parecían flotar. No cambia la corriente, los choques ni la forma visible; sólo algunas rocas chicas se corrieron un poco para no quedar entre dos terrazas.
 
-1. **Proyección** (hecha): tecla **L**, contorno a flor de agua y huella en el fondo.
+1. **Proyección** (hecha): contorno a flor de agua y huella en el fondo. La vista **L** se quitó el 27 dic 2026; el dato queda.
 2. **Apoyo** ← *listo para mirar*: cada roca baja hasta su fondo; entre dos terrazas, cada parte a la suya.
 3. **Forma hundida** ← *lista para mirar*: la mayoría se ensancha hacia el fondo. La primera versión parecía una tapa sobre un cono; ahora cada roca es un solo cuerpo irregular que el agua corta.
 4. **Integración:** el tono según la hondura, la espuma por encima y `water_clarity` ya están. Falta decidir si hace falta una sombra en el apoyo.
@@ -294,7 +413,7 @@ La altura total de cada roca, desde el fondo, sirve después para lomo y hueco.
 Se repiten al cerrar cada etapa. Si una deja de salir, la etapa no está lista.
 
 - **Entrar y salir de un eddy.** Entrar remando con ángulo a la terraza interior del primer giro grande, soltar, quedar en el agua calma y volver a la corriente. Al entrar, el eddy debería retener la proa mientras la corriente empuja la popa; al salir, la corriente debería llevarse la proa río abajo.
-- **Cruzar en ferry.** En la recta del bloque central (**T**), apuntar la proa río arriba y en ángulo, y remar. El bote debería pasar de una orilla a la otra bajando mucho menos que a la deriva. Con demasiado ángulo, se baja más. En agua suave, cerca de la orilla, se debería poder remontar despacio.
+- **Cruzar en ferry.** En la recta del bloque central, apuntar la proa río arriba y en ángulo, y remar. El bote debería pasar de una orilla a la otra bajando mucho menos que a la deriva. Con demasiado ángulo, se baja más. En agua suave, cerca de la orilla, se debería poder remontar despacio.
 
 **22 dic 2026 · Etapa 1.** Antes del cambio, jugado por Adrian: la corriente no giraba la proa y el ferry no salía. Pidió que el arrastre al salir de un eddy sea mucho más fuerte a 90° que a 45° y casi nulo con poco ángulo, y que en agua suave se pueda remontar levemente. Medido sin rocas, antes → después:
 

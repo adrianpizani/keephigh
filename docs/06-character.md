@@ -6,7 +6,7 @@ Documento de trabajo para el modelo visible del kayakista, sus instancias y las 
 
 El juego sigue siendo **2D isométrico**. El kayak y el kayakista son un **modelo 3D** hecho en Blender, con esqueleto y animaciones, que se ve con la misma proyección del río. Así un solo modelo sirve para cualquier rumbo y cada movimiento se anima una vez. Otros objetos podrán seguir el mismo camino.
 
-Las piezas dibujadas y el esqueleto 2D quedan descartados como aspecto final. El dibujo con polígonos de `river_craft.gd` se conserva solo para la vista previa en el editor.
+Las piezas dibujadas y el esqueleto 2D quedan descartados como aspecto final.
 
 Tres partes, cada una con una sola tarea:
 

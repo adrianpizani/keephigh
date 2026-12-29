@@ -1,7 +1,7 @@
 extends RefCounted
 
 # El campo sólo conoce el cauce y los elementos habilitados del mapa. No
-# conoce al kayak, al observador ni la tecla con que se armó un ensayo.
+# conoce al kayak ni al observador.
 const Rock := preload("res://scenes/river_rock.gd")
 const BendWater := preload("res://scenes/bend_water.gd")
 const Eddy := preload("res://scenes/river_eddy.gd")
@@ -13,8 +13,12 @@ const STILL_WATER := 4.0
 const EDDY_FENCE := 0.3
 # Distancia, a cada lado de una unión de tramos, en que la vena va girando.
 const TURN_BLEND := 40.0
+# Cuánto del angostamiento se vuelve velocidad. El resto lo toma la hondura: con 1, en
+# la mitad del ancho el agua iría al doble.
+const SQUEEZE := 0.6
 var rocks: Array[Rock] = []
 var eddies: Array[Eddy] = []
+var holes := [] # Detrás de las rocas tapadas.
 var bends: BendWater
 var bay: Callable
 var sections := PackedFloat32Array()
@@ -104,6 +108,8 @@ func retention(view, p: Vector2) -> float:
 	hold = maxf(hold, bay_cover(p))
 	for rock in rocks:
 		hold = maxf(hold, rock.shelter(p))
+	for hole in holes:
+		hold = maxf(hold, hole.hold(p))
 	return hold
 
 
@@ -126,6 +132,18 @@ func heading_at(leg: int, s: float) -> Vector2:
 	return before.rotated(before.angle_to(after) * smoothstep(-reach, reach, s - sections[joint]))
 
 
+# El mismo caudal por un paso más angosto corre más rápido. Contra la roca que lo
+# angosta, fuera del paso, no.
+func squeeze(view, p: Vector2, left: float, right: float) -> float:
+	var open: Vector2 = view.open_banks(p.x, left, right)
+	if is_equal_approx(open.y - open.x, right - left):
+		return 1.0
+	var inside := smoothstep(open.x - 25.0, open.x + 10.0, p.y) if open.x > left else 1.0
+	if open.y < right:
+		inside *= smoothstep(open.y + 25.0, open.y - 10.0, p.y)
+	return 1.0 + ((right - left) / (open.y - open.x) - 1.0) * SQUEEZE * inside
+
+
 func velocity(view, s: float, y: float) -> Vector2:
 	var leg := clampi(sections.bsearch(s, false) - 1, 0, sections.size() - 2)
 	var direction := heading_at(leg, s)
@@ -134,8 +152,11 @@ func velocity(view, s: float, y: float) -> Vector2:
 	var band: Vector2 = view.Bed.deep_band(view, s, left, right)
 	var depth: float = view.Bed.section_depth(y, left, right, band)
 	var speed: float = view.current_speed * DISCHARGE[view.discharge_index]
-	var flow := direction * speed * lerpf(0.65, 1.0, depth / float(view.Bed.DEPTH[-1]))
 	var p := Vector2(s, y)
+	var squeezed := squeeze(view, p, left, right)
+	# En un paso angosto corre parejo de lado a lado: no queda bajo donde frenarse.
+	var share := lerpf(lerpf(0.65, 1.0, depth / float(view.Bed.DEPTH[-1])), 1.0, smoothstep(1.0, 1.35, squeezed))
+	var flow := direction * speed * share * squeezed
 	if bends:
 		flow = bends.velocity(view, p, flow, speed)
 	struck = Vector2.ZERO
@@ -148,6 +169,12 @@ func velocity(view, s: float, y: float) -> Vector2:
 		var hit: Array = rock.strike(view.river_point(s, y) - view.river_point(rock.at.x, rock.at.y), flow, speed)
 		flow = hit[0]
 		struck = struck.max(Vector2(hit[1], hit[2]))
+	for rock in around:
+		var jet: float = rock.jet(p)
+		flow *= 1.0 + jet * minf(rock.JET * rock.ledge, 0.4)
+		struck.y = maxf(struck.y, jet * 0.8)
+	for hole in holes:
+		flow = hole.bend(p, flow, direction, speed)
 	var shelter := bay_cover(p)
 	var upstream: Vector2 = -view.base_velocity(s, y).normalized()
 	for rock in around:
@@ -178,16 +205,14 @@ func velocity(view, s: float, y: float) -> Vector2:
 
 # Paso libre común. Sólo después se resuelven los contactos según la forma
 # del objeto: punto flotante o casco orientado. La remada es relativa al agua.
-func step(view, p: Vector2, dt: float, propulsion := Vector2.ZERO, uniform := false) -> Vector2:
-	var v: Vector2 = view.base_velocity(p.x, p.y) if uniform else velocity(view, p.x, p.y)
-	return p + view.river_rate(p, v + propulsion) * dt
+func step(view, p: Vector2, dt: float, propulsion := Vector2.ZERO) -> Vector2:
+	return p + view.river_rate(p, velocity(view, p.x, p.y) + propulsion) * dt
 
 
-func drift(view, p: Vector2, dt: float, uniform := false) -> Vector2:
-	var next := step(view, p, dt, Vector2.ZERO, uniform)
+# Un punto que flota, sin casco. Sirve de testigo en las pruebas.
+func drift(view, p: Vector2, dt: float) -> Vector2:
+	var next := step(view, p, dt)
 	next = wet_point(view, next)
-	if uniform:
-		return next
 	var corrected := false
 	for rock in rocks:
 		if absf(next.x - rock.at.x) > (rock.radius + 5.0) * 1.6:

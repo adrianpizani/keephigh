@@ -7,6 +7,19 @@ var radius: float
 var rounded: bool # Canto rodado; si no, facetada.
 const Solid := preload("res://scenes/river_rock_solid.gd")
 var solid: Solid
+# Tapada: el agua le pasa por encima y detrás deja un hueco (`river_hole.gd`). No se choca ni deja reparo.
+var flush := false
+var cover := 0.0 # Cuánta agua tiene encima.
+# Roca de costa: mitad en tierra y mitad en el agua, y angosta el cauce. -1, sale de
+# la margen izquierda; 1, de la derecha; 0, no es de costa. Sólo las que toman buena
+# parte del ancho angostan el cauce (`HEADLANDS`, en `river_view.gd`).
+var rooted := 0
+var in_wall := false # Más baja que su barranca: no asoma arriba, sale de la pared.
+var perched := 0.0 # Apoyada en tierra: a qué altura. Es sólo dibujo.
+var fixed := false # El mapa dice dónde va: no se corre.
+# Lo que cae el escalón que tiene encima; 0 si no toca ninguno.
+var ledge := 0.0
+const JET := 0.12 # Cuánto acelera el agua a sus costados, por unidad de caída.
 var body: ArrayMesh
 var flanked := false
 var coast_side := 1.0
@@ -24,6 +37,12 @@ var shoulder_x: float
 # Con contorno propio, los choques usan sus caras; sin él, un círculo.
 var shaped := false
 var turn := 0.0 # Rumbo del cauce donde está la roca.
+var pillow := 0.0 # Cuánta almohada con volumen lleva; la decide `river_foam.gd`.
+var apron: ArrayMesh # La parte de esa almohada que se pinta sobre la roca.
+var slick := 0.0 # Cuánto slide lleva; lo decide `river_slide.gd`.
+var sheet: ArrayMesh # La parte del slide que se pinta sobre la roca.
+var front := 0.0 # Cuánto ancho le planta de frente a la corriente.
+var blunt := 0.0 # Qué parte de su ancho es: 0, de punta o en diagonal; 1, plantada de frente.
 var breadth := 0.0 # Largo de su mayor cara aguas arriba.
 # Almohada: cuánto rebota la corriente que choca de frente. Slide: cuánto se
 # acelera la que resbala por una cara en diagonal. En partes de la que llega.
@@ -83,6 +102,16 @@ func set_outline(shape: PackedVector2Array, real := true) -> void:
 			right = p
 	shoulders = Vector2(left.y, right.y)
 	shoulder_x = (left.x + right.x) * 0.5
+	front = 0.0
+	for i in shape.size():
+		front += absf(shape[(i + 1) % shape.size()].y - shape[i].y) * facing(i)
+	blunt = smoothstep(0.45, 0.8, front / maxf(1.0, right.y - left.y)) # Una redonda no llega.
+
+
+# Cuánto se planta una cara contra la corriente. En una diagonal el agua no se amontona:
+# resbala.
+func facing(i: int) -> float:
+	return smoothstep(0.75, 0.92, -face_normal(i).x)
 
 
 func rim_point(i: int) -> Vector2:
@@ -156,7 +185,58 @@ func strike(offset: Vector2, flow: Vector2, main_speed: float) -> Array:
 	var onward := signf(flow.dot(along))
 	flow += out * into * near * (1.0 + PILLOW_BOUNCE * pillow)
 	flow += along * near * (into * lerpf(onward * 0.7, nearest_exit * (1.0 - PILLOW_HOLD * pillow), frontal) + onward * speed * SLIDE_BOOST * slide)
-	return [flow, near * pillow, near * slide]
+	# Contra una punta o una diagonal casi no se junta espuma: aparece roca abajo.
+	return [flow, near * pillow * lerpf(0.25, 1.0, blunt), near * slide]
+
+
+# La clava en una margen. Para el agua cuenta sólo lo que asoma de la orilla, que
+# está a `shore` del centro de la roca.
+func root(side: int, shore := 0.0) -> void:
+	rooted = side
+	fixed = true
+	var tip := outline[0]
+	for p in outline:
+		if -side * p.y > -side * tip.y:
+			tip = p
+	shoulders = Vector2(minf(shore, tip.y - 1.0), tip.y) if side < 0 else Vector2(tip.y, maxf(shore, tip.y + 1.0))
+	shoulder_x = tip.x
+	blunt = smoothstep(0.45, 0.8, front / (shoulders.y - shoulders.x)) # Sólo lo que está en el agua.
+
+
+# Cuánto angosta el cauce en cada sección: el agua empieza a juntarse antes de la
+# punta, y detrás el chorro se abre de a poco.
+func pinch(s: float) -> float:
+	var wide := shoulders.y - shoulders.x
+	var x := s - at.x - shoulder_x
+	return smoothstep(-wide * 1.1, -10.0, x) * (1.0 - smoothstep(30.0, 30.0 + wide * 1.4, x))
+
+
+# Distancia, a lo ancho del río, desde el costado de la roca. Negativa adentro.
+func beside(y: float) -> float:
+	return maxf(at.y + shoulders.x - y, y - at.y - shoulders.y)
+
+
+# Hasta dónde llega la roca río abajo, a cierta distancia del eje.
+func rear(y: float) -> float:
+	var level := clampf(y - at.y, shoulders.x, shoulders.y)
+	var far := -INF
+	for i in outline.size():
+		var a := outline[i]
+		var b := outline[(i + 1) % outline.size()]
+		if level >= minf(a.y, b.y) - 0.01 and level <= maxf(a.y, b.y) + 0.01:
+			far = maxf(far, maxf(a.x, b.x) if absf(b.y - a.y) < 0.02 else lerpf(a.x, b.x, (level - a.y) / (b.y - a.y)))
+	return at.x + far
+
+
+# Una roca que parte un escalón junta el agua a sus dos costados: 1 en el medio
+# de cada chorro.
+func jet(p: Vector2) -> float:
+	if ledge <= 0.0:
+		return 0.0
+	var along := p.x - at.x
+	var out := beside(p.y)
+	return (smoothstep(-radius * 1.2, radius * 0.2, along) * (1.0 - smoothstep(radius, radius * 2.8, along))
+		* smoothstep(-radius * 0.3, radius * 0.15, out) * (1.0 - smoothstep(radius * 0.4, radius * 1.2, out)))
 
 
 func follow_coast(side: float, bank: Callable) -> void:
@@ -184,7 +264,7 @@ func progress(x: float) -> float:
 
 # El largo sigue al ancho que la roca le opone al agua, no a su tamaño total.
 func wake_length() -> float:
-	return (shoulders.y - shoulders.x) * 3.3 - shoulder_x
+	return (shoulders.y - shoulders.x) * (2.0 if rooted else 3.3) - shoulder_x
 
 
 func shelter(p: Vector2) -> float:
@@ -287,10 +367,11 @@ func eddyline(p: Vector2) -> Dictionary:
 	}
 
 
-func draw_body(view, origin: Vector2, tint := Color.WHITE) -> void:
+# `spot` es dónde cae en pantalla el centro de la roca.
+func draw_body(view, spot: Vector2, on: Node2D = view) -> void:
 	if not body:
-		body = solid_in(view).build_body(view)
-	view.draw_mesh(body, null, Transform2D(0.0, view.iso(origin + view.river_point(at.x, at.y), 0)), tint)
+		body = solid_in(view).build_body(view, self)
+	on.draw_mesh(body, null, Transform2D(0.0, spot))
 
 
 # El volumen completo, de la cima al lecho. Se arma una vez, ya en su lugar.

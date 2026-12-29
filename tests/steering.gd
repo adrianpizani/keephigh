@@ -36,6 +36,12 @@ func check_steering() -> void:
 		print("Giro ", left_angle, " cancel ", opposite_keys_cancel, " vuelve ", turning_back, " pasa ", overshoots, " pose ", view.downstream, ",", view.cross_stream, " pasiva ", passive)
 		push_error("El giro no respeta el input relativo o alteró la deriva.")
 	# Tras corregir, el casco queda de costado un instante y luego se alinea despacio.
+	# Sin la roca de costa, que está justo en el camino.
+	var coast: Array = view.headlands.duplicate()
+	var every: Array = view.rocks.duplicate()
+	view.headlands.clear()
+	view.rocks.assign(every.filter(func(rock): return not rock.rooted))
+	view.water.configure(view, view.rocks, view.bends, true)
 	view.downstream = 400.0
 	view.cross_stream = 0.0
 	view.paddle_velocity = Vector2.ZERO
@@ -58,6 +64,9 @@ func check_steering() -> void:
 	ok = ok and aligned < 0.35
 	if not held_lateral or aligned >= 0.35:
 		print("Lateral ", held_lateral, " alineado ", aligned, " rumbo ", view.heading)
+	view.headlands.assign(coast)
+	view.rocks.assign(every)
+	view.water.configure(view, view.rocks, view.bends, true)
 	# El primer segundo acelera poco; el pico llega después y a los 4–5 s la velocidad baja.
 	view.downstream = 400.0
 	view.cross_stream = 0.0
@@ -166,7 +175,11 @@ func check_steering() -> void:
 	ok = ok and absf(rad_to_deg(right_run.angle()) - 80.0) < 0.1 and right_run.length() > 890
 	# La vena angular no tiene por qué seguir el centro ni terminar la vuelta.
 	# Probar el mismo paso que un flotante en ambas curvas y en la costura.
-	for s: float in [view.BEND_START + 300, view.RIGHT_START + 300, view.REACH_LENGTH - 1]:
+	# En agua libre: el casco no tiene que tocar ninguna roca, y sin olas, que lo empujan.
+	var trains: Array = view.slope.trains.duplicate()
+	view.slope.trains.clear()
+	view.hull.place(0.0, 0.0, view.heading)
+	for s: float in [view.BEND_START + 300, view.RIGHT_START + 200, view.REACH_LENGTH - 1]:
 		view.downstream = s
 		view.cross_stream = 0.0
 		var before: Vector2 = view.boat_position()
@@ -178,6 +191,19 @@ func check_steering() -> void:
 		if expected.x > view.REACH_LENGTH:
 			after += view.river_point(view.REACH_LENGTH, 0)
 		ok = ok and before.distance_to(after) <= view.current_speed * dt + 0.1
+	# Con las olas, subirlas cuesta: a la deriva se tarda más en cruzar la tanda.
+	var crossing := []
+	for waves: Array in [[], trains]:
+		view.slope.trains.assign(waves)
+		var train = trains[-1]
+		view.hull.place(train.start - 30.0, train.middle(train.start), view.bend_angle(train.start))
+		var ticks := 0
+		while view.downstream < train.finish and ticks < 300:
+			view._physics_process(dt)
+			ticks += 1
+		crossing.append(ticks)
+	ok = ok and crossing[1] > crossing[0] and crossing[1] < 300
+	print("Cruzar la tanda a la deriva: %.1f s sin olas, %.1f s con olas" % [crossing[0] * dt, crossing[1] * dt])
 	for rock in view.rocks:
 		var before_rock := ok
 		ok = ok and rock.wake_point(0, -1).is_equal_approx(rock.at + Vector2(rock.shoulder_x, rock.shoulders.x))
@@ -204,14 +230,23 @@ func check_steering() -> void:
 		view.cross_stream = core.y
 		var bow_held: Vector2 = view.hull.end_hold(view, view.hull.end_world(view, view.hull.BOW))
 		var stern_held: Vector2 = view.hull.end_hold(view, view.hull.end_world(view, -view.hull.STERN))
+		# Si el casco cae encima de otra roca, lo mueve ese choque y no el reparo.
+		var on_rock := false
+		for other in view.rocks:
+			if other != rock and other.separation(view.river_point(other.at.x, other.at.y), view.boat_position(), view.heading).length() >= 0.01:
+				on_rock = true
+		# Detrás de una roca de costa chica el reparo queda contra la orilla: el casco no llega.
+		var profile_here = view.FAR_EDGE if rock.rooted < 0 else view.NEAR_EDGE
+		var ashore: bool = rock.rooted != 0 and absf(core.y - view.bank_y_at(core.x, profile_here)) < view.HULL_CLEARANCE
 		var end_held: bool = absf(bow_held.x - stern_held.x) >= 0.28
 		view._physics_process(dt)
 		# En la estela el centro remonta. Si una punta queda sujeta, el pliegue puede moverlo.
 		# Una estela más angosta que el casco no puede sostenerlo; el agua sí remonta en todas.
 		var too_thin: bool = rock.wake_point(0.55, 1).y - rock.wake_point(0.55, -1).y < 8.0
-		ok = ok and view.water.velocity(view, core.x, core.y).dot(view.base_velocity(core.x, core.y)) < 0
-		ok = ok and (view.downstream < core.x or end_held or too_thin)
-		if view.downstream >= core.x and not end_held and not too_thin:
+		var back: float = view.water.velocity(view, core.x, core.y).dot(view.base_velocity(core.x, core.y))
+		ok = ok and (back < 0 or (ashore and back <= 0)) # Contra la tierra está quieta.
+		ok = ok and (view.downstream < core.x or end_held or too_thin or on_rock or ashore)
+		if view.downstream >= core.x and not end_held and not too_thin and not on_rock and not ashore:
 			print("Retorno ", core, " -> ", view.downstream)
 		for p: Vector2 in [rock.wake_point(-0.2, 0), rock.wake_point(0.5, 1.2), rock.wake_point(1.1, 0)]:
 			# Otra roca sí puede abrigar un punto exterior a esta estela.
