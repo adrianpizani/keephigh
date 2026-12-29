@@ -212,8 +212,81 @@ func foot(corner: int, ring: int) -> Array:
 
 # Lo que sobresale del agua.
 func build_body(view, rock) -> ArrayMesh:
-	var points := PackedVector2Array()
-	var colors := PackedColorArray()
+	return draw_faces(view, faces(view, rock))
+
+
+# Varias rocas en un solo cuerpo: de la primera salen las demás. Es lo mismo que hace la
+# tierra con una roca de costa: se dibuja sólo lo que asoma, y donde una entra en la otra
+# queda una arista.
+static func build_pile(view, stones: Array) -> ArrayMesh:
+	var trunk = stones[0]
+	var planes: Array = trunk.solid_in(view).planes()
+	# En qué dirección se aleja uno de la cámara sin moverse en la pantalla.
+	var right: Vector2 = view.flat(Vector2.RIGHT, 0)
+	var down: Vector2 = view.flat(Vector2.DOWN, 0)
+	var toward := Vector2(-down.x, right.x)
+	if view.flat(toward, 0).y < 0.0:
+		toward = -toward
+	var eye := Vector3(toward.x, toward.y, view.flat(toward, 0).y / -view.flat(Vector2.ZERO, 1.0).y)
+	var back := []
+	var front := []
+	for k in range(1, stones.size()):
+		var shift := Vector3(stones[k].offset.x, stones[k].offset.y, 0.0)
+		for face: Array in stones[k].solid_in(view).faces(view, stones[k]):
+			var rest := PackedVector3Array()
+			for p: Vector3 in face[0]:
+				rest.append(p + shift)
+			# Un poco más clara: si dos caras caen en el mismo tono, la unión no se lee.
+			var tint: Color = face[1].lightened(0.09)
+			# Cada cara de la grande separa un pedazo que está afuera: delante de ella, si
+			# esa cara mira a la cámara; detrás, si no. Lo que sobra al final está adentro.
+			for plane: Plane in planes:
+				var outside := above(rest, plane)
+				if outside.size() > 2:
+					(front if plane.normal.dot(eye) > 0.0 else back).append([outside, tint])
+				rest = above(rest, -plane)
+				if rest.size() < 3:
+					break
+	return draw_faces(view, back + trunk.solid_in(view).faces(view, trunk) + front)
+
+
+# Los planos de todas sus caras, corridos hasta dejar el cuerpo entero de un lado.
+func planes() -> Array:
+	var found := []
+	var corners := PackedVector3Array()
+	for i in edges.size():
+		for ring in surface_ring + 2:
+			corners.append(solid_point(i, ring))
+	var add := func(a: Vector3, b: Vector3, c: Vector3) -> void:
+		var normal := (b - a).cross(c - a).normalized()
+		if normal.length() < 0.5:
+			return
+		var far := -INF
+		var near := INF
+		for corner in corners:
+			far = maxf(far, normal.dot(corner))
+			near = minf(near, normal.dot(corner))
+		# Hacia afuera es el lado donde el cuerpo casi no pasa de la cara.
+		var here := normal.dot(a)
+		found.append(Plane(normal, far) if far - here < here - near else Plane(-normal, -near))
+	add.call(solid_point(0, 0), solid_point(edges.size() / 3, 0), solid_point(edges.size() * 2 / 3, 0))
+	for ring in surface_ring:
+		for i in edges.size():
+			add.call(solid_point(i, ring + 1), solid_point((i + 1) % edges.size(), ring + 1), solid_point(i, ring))
+	return found
+
+
+# La parte de una cara que queda del lado de afuera de un plano.
+static func above(face: PackedVector3Array, plane: Plane) -> PackedVector3Array:
+	var over := PackedFloat32Array()
+	for p in face:
+		over.append(plane.distance_to(p))
+	return keep_above(face, over)
+
+
+# Las caras que mira la cámara, de abajo hacia arriba: esquinas (corrimiento y altura) y tono.
+func faces(view, rock) -> Array:
+	var found := []
 	var front := facing(view)
 	# Lo que queda del lado del agua, detrás de la barranca, no se ve.
 	var sight: float = view.bank_sight(rock.at.x, rock.rooted) if rock.rooted and not rock.in_wall else 0.0
@@ -222,40 +295,50 @@ func build_body(view, rock) -> ArrayMesh:
 	var land := 0.0
 	if sight > 0.0:
 		inland = (view.river_point(rock.at.x, rock.rooted) - view.river_point(rock.at.x, 0.0)).normalized()
-		shore = absf(view.bank_y_at(rock.at.x, view.FAR_EDGE if rock.rooted < 0 else view.NEAR_EDGE) - rock.at.y)
+		shore = rock.rooted * (view.bank_y_at(rock.at.x, view.FAR_EDGE if rock.rooted < 0 else view.NEAR_EDGE) - rock.at.y)
 		land = view.land_top(rock.at.x, rock.rooted) - view.slope.level(rock.at.x, rock.at.y)
 	for ring in range(surface_ring - 1, -1, -1):
 		for i in edges.size():
 			var next := (i + 1) % edges.size()
-			var quad := PackedVector2Array()
+			var quad := PackedVector3Array()
+			var flat := PackedVector2Array()
 			var over := PackedFloat32Array() # Cuánto pasa por encima de la vista de la tierra.
 			for spot: Array in [foot(i, ring + 1), foot(next, ring + 1), foot(next, ring), foot(i, ring)]:
-				quad.append(view.flat(spot[0], spot[1]))
+				quad.append(Vector3(spot[0].x, spot[0].y, spot[1]))
+				flat.append(view.flat(spot[0], spot[1]))
 				if sight > 0.0:
 					var away: float = shore - (spot[0] as Vector2).dot(inland)
 					over.append(spot[1] + maxf(away, 0.0) * sight - land + 1.0) # Uno de más, para que no quede una rendija.
-			if area(quad) * front <= 0.0:
+			if area(flat) * front <= 0.0:
 				continue
 			if sight > 0.0 and (ground[i] > 0.0) != (ground[next] > 0.0):
 				continue # Es la misma arista, en el agua y en tierra.
-			if sight <= 0.0 or ground[i] > 0.0 or ground[next] > 0.0:
-				add_quad(points, colors, quad, facet(i, ring))
-				continue
-			quad = keep_above(quad, over)
-			for k in range(1, quad.size() - 1):
-				for corner: int in [0, k, k + 1]:
-					points.append(quad[corner])
-					colors.append(facet(i, ring))
-	for i in range(1, edges.size() - 1):
-		for k: int in [0, i, i + 1]:
-			points.append(view.flat(edges[k][0][0], edges[k][0][1]))
-			colors.append(stone(1.0))
+			if sight > 0.0 and ground[i] <= 0.0 and ground[next] <= 0.0:
+				quad = keep_above(quad, over)
+			if quad.size() > 2:
+				found.append([quad, facet(i, ring)])
+	var cap := PackedVector3Array()
+	for i in edges.size():
+		cap.append(solid_point(i, 0))
+	found.append([cap, stone(1.0)])
+	return found
+
+
+static func draw_faces(view, list: Array) -> ArrayMesh:
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	for face: Array in list:
+		var corners: PackedVector3Array = face[0]
+		for k in range(1, corners.size() - 1):
+			for corner: int in [0, k, k + 1]:
+				points.append(view.flat(Vector2(corners[corner].x, corners[corner].y), corners[corner].z))
+				colors.append(face[1])
 	return to_mesh(points, colors)
 
 
 # La parte de una cara donde `over` es positivo.
-static func keep_above(face: PackedVector2Array, over: PackedFloat32Array) -> PackedVector2Array:
-	var kept := PackedVector2Array()
+static func keep_above(face: PackedVector3Array, over: PackedFloat32Array) -> PackedVector3Array:
+	var kept := PackedVector3Array()
 	for i in face.size():
 		var next := (i + 1) % face.size()
 		if over[i] >= 0.0:

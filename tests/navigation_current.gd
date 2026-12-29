@@ -20,7 +20,7 @@ func check_navigation() -> void:
 	var rock = view.boulder
 	var dt := 1.0 / 60
 	# Casco sin impulso y un punto que flota, sueltos juntos antes del bloque.
-	var s: float = view.BEND_START - 350
+	var s: float = view.course.turns[0].from - 350
 	var start := Vector2(s, (view.bank_y_at(s, view.FAR_EDGE) + view.bank_y_at(s, view.NEAR_EDGE)) * 0.5)
 	view.hull.place(start.x, start.y, view.base_velocity(start.x, start.y).angle())
 	var floating := start

@@ -13,7 +13,7 @@ var sections := {} # Orillas y franja profunda, por tramo corto.
 func depth_at(view, p: Vector2) -> float:
 	var key := roundi(p.x / 6.0)
 	if not sections.has(key):
-		var s := clampf(key * 6.0, 0.0, view.REACH_LENGTH - 0.01)
+		var s := clampf(key * 6.0, 0.0, view.reach_length - 0.01)
 		var left: float = view.bank_y_at(s, view.FAR_EDGE)
 		var right: float = view.bank_y_at(s, view.NEAR_EDGE)
 		sections[key] = [left, right, view.Bed.deep_band(view, s, left, right)]
@@ -55,7 +55,9 @@ func dive(view, rock, column: Array) -> float:
 func build(view, rocks: Array) -> ArrayMesh:
 	var points := PackedVector2Array()
 	var colors := PackedColorArray()
-	var sorted := rocks.duplicate()
+	var sorted := []
+	for rock in rocks: # De un montón, cada piedra.
+		sorted.append_array(rock.stones if rock.stones else [rock])
 	sorted.sort_custom(func(a, b): return view.flat(view.river_point(a.at.x, a.at.y), 0).y < view.flat(view.river_point(b.at.x, b.at.y), 0).y)
 	for rock in sorted:
 		if rock.perched > 0.0:

@@ -17,13 +17,13 @@ static func build_sand(view) -> ArrayMesh:
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
 	var sections := []
-	var count := ceili(view.REACH_LENGTH / 14.0)
+	var count := ceili(view.reach_length / 14.0)
 	for i in count + 1:
-		sections.append(view.REACH_LENGTH * i / count)
+		sections.append(view.reach_length * i / count)
 	sections.append_array(view.slope.breaks())
 	sections.sort()
 	for i in sections.size():
-		var at := minf(sections[i], view.REACH_LENGTH - 0.01)
+		var at := minf(sections[i], view.reach_length - 0.01)
 		var left: float = view.bank_y_at(at, view.FAR_EDGE)
 		var right: float = view.bank_y_at(at, view.NEAR_EDGE)
 		var band: Vector2 = view.Bed.deep_band(view, at, left, right)
@@ -59,7 +59,7 @@ static func build_stones(view) -> ArrayMesh:
 	var found := [] # [lugar en el río, radio, cuánto se ve]
 	for side in 2:
 		var s := 30.0
-		while s < view.REACH_LENGTH - 40.0:
+		while s < view.reach_length - 40.0:
 			s += rng.randf_range(45.0, 150.0)
 			var size := lerpf(13.0, 25.0, rng.randf())
 			var middle := Vector2(s, rng.randf())
@@ -75,7 +75,7 @@ static func build_stones(view) -> ArrayMesh:
 				if k > 0:
 					at += Vector2.from_angle(turn) * (size + radius) * rng.randf_range(1.0, 1.25)
 				var away := absf(at.y - bank)
-				if at.x > view.REACH_LENGTH - 30.0 or wide < 40.0 or away < radius + 8.0 or away > wide or not view.clear_of_rocks(at, radius + 6.0):
+				if at.x > view.reach_length - 30.0 or wide < 40.0 or away < radius + 8.0 or away > wide or not view.clear_of_rocks(at, radius + 6.0):
 					continue
 				# Sobre un escalón quedaría partida.
 				if absf(view.slope.level(at.x - radius, at.y) - view.slope.level(at.x + radius, at.y)) > 1.5:

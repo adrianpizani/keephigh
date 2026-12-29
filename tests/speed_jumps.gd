@@ -18,7 +18,8 @@ func check_jumps() -> void:
 	var ok := joints(view)
 	ok = eddylines(view) and ok
 	view.rocks.clear()
-	view.water.configure(view, [], view.bends, true)
+	view.water.configure(view, [], view.shelters)
+	view.water.holes = []
 	ok = joints(view) and ok
 	ok = shores(view) and ok
 	if not ok:
@@ -29,8 +30,12 @@ func check_jumps() -> void:
 # Al cruzar cada unión de tramos el agua gira, pero de a poco.
 func joints(view) -> bool:
 	var worst := 0.0
-	for i in range(1, view.water.sections.size() - 1):
-		var joint: float = view.water.sections[i]
+	var places := [230.0, 330.0, 510.0, 700.0, 850.0, 990.0, 1160.0, 1370.0]
+	if view.rocks.is_empty(): # Sin rocas, en todo el río.
+		places = range(10, int(view.reach_length) - 10, 10)
+	for turn in view.course.turns:
+		places.append_array([turn.from, turn.from + turn.length * 0.5, turn.to - 1.0])
+	for joint: float in places:
 		var before: Vector2 = view.kayak_water(Vector2(joint - 1, 0))
 		var after: Vector2 = view.kayak_water(Vector2(joint + 1, 0))
 		worst = maxf(worst, before.distance_to(after))

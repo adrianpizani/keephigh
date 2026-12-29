@@ -13,51 +13,26 @@ extends Node2D
 		water_clarity = value
 		if surface_layer:
 			surface_layer.place_bases(self)
-const BEND_START := 1720.0
-const RADIUS := 520.0
-const ANGLE := 80.0 * PI / 180.0
-const ARC := RADIUS * ANGLE
-const EXIT_RUN := 900.0
-const BEND_LENGTH := ARC * 2 + EXIT_RUN
-const RIGHT_START := BEND_START + BEND_LENGTH + 280.0
-const REACH_LENGTH := RIGHT_START + BEND_LENGTH
-# Mirando río abajo (+x), la margen izquierda es -y y la derecha +y.
-# Estos mismos perfiles definen el dibujo y hasta dónde puede entrar el kayak.
-const FAR_EDGE := [
-	Vector2(0, -166), Vector2(260, -151), Vector2(590, -160), Vector2(930, -153),
-	Vector2(1030, -155), Vector2(1100, -201), Vector2(1160, -222), Vector2(1220, -209),
-	Vector2(1300, -167), Vector2(1360, -156), Vector2(1500, -152), Vector2(1620, -160)
-]
-const NEAR_EDGE := [
-	Vector2(0, 157), Vector2(245, 163), Vector2(315, 154),
-	Vector2(780, 158), Vector2(1040, 165), Vector2(1310, 153), Vector2(1560, 161)
-]
+const Map := preload("res://scenes/river_map.gd") # Qué río se arma.
+const Course := preload("res://scenes/river_course.gd")
+const Vein := preload("res://scenes/river_thread.gd")
+const Shelters := preload("res://scenes/river_shelters.gd")
+const FAR_EDGE := Map.FAR_EDGE
+const NEAR_EDGE := Map.NEAR_EDGE
+const LEDGES := Map.LEDGES
+const WAVES := Map.WAVES
+const HEADLANDS := Map.HEADLANDS
+const ROCKY_COAST := Map.ROCKY_COAST
+const LEDGE_ROCKS := Map.LEDGE_ROCKS
+const SUNKEN_ROCKS := Map.SUNKEN_ROCKS
+var course := Course.new(Map.COURSE)
+var reach_length := course.length
+var thread: Vein # La vena.
+var shelters: Shelters
 const HULL_CLEARANCE := 42.0
-# Escalones: dónde está cada uno, cuánto baja, cuánto se proyectan sus puntas
-# sobre las costas y, en una recta, qué brazo es más largo (-1 izquierdo, 1
-# derecho). En una curva manda la curva. El kayak mide 68 unidades y unos 2,7 m:
-# 2,5 son 10 cm. Separación despareja: que no se lean como una escalera.
-const LEDGES := [
-	[3680.0, 2.5, 85.0, 0.0],
-	[3985.0, 1.8, 25.0, 0.0],
-	[4160.0, 2.2, 45.0, 0.6],
-	[4238.0, 1.8, 30.0, -0.3],
-	[4680.0, 2.5, 95.0, 0.0],
-	[4965.0, 1.8, 30.0, 0.0],
-	[5310.0, 2.5, 70.0, -0.5],
-	[5412.0, 2.0, 40.0, 0.4],
-	[5800.0, 2.2, 60.0, 0.1],
-	[6170.0, 2.5, 80.0, 0.0],
-	[6455.0, 2.0, 40.0, 0.0],
-]
-# Tandas de olas en agua abierta: dónde y a qué altura del ancho empiezan, qué alto tienen (25 son un metro) y
-# cuántas son. Las que deja una roca de costa salen solas.
-const WAVES := [
-	[Vector2(4335, 10), 20.0, 4],
-]
 const Slope := preload("res://scenes/river_slope.gd")
 const Wave := preload("res://scenes/river_wave.gd")
-var slope := Slope.new(REACH_LENGTH, 160.0, LEDGES, bend_angle)
+var slope := Slope.new(reach_length, 160.0, LEDGES, bend_angle)
 var ledge_spans := PackedVector2Array() # Entre qué x del mundo está cada escalón.
 var ledge_faces: ArrayMesh
 var next_step := 0
@@ -111,8 +86,6 @@ var heading: float:
 		hull.heading = value
 @onready var camera: Camera2D = $FollowCamera
 @onready var look_ahead: Vector2 = camera.position
-const BendWater := preload("res://scenes/bend_water.gd")
-var bends: BendWater
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -129,14 +102,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		var run: Vector2 = TEST_RUNS[next_run]
 		next_run = (next_run + 1) % TEST_RUNS.size()
 		hull.place(run.x, run.y, bend_angle(run.x))
-		camera.position = iso(boat_position(), -slope.wave(fposmod(downstream, REACH_LENGTH), cross_stream)) + look_ahead # Las olas suben y bajan al kayak, no a la cámara.
+		camera.position = iso(boat_position(), -slope.wave(fposmod(downstream, reach_length), cross_stream)) + look_ahead # Las olas suben y bajan al kayak, no a la cámara.
 	elif event.keycode == KEY_H:
 		# Antes de cada escalón, a favor de la corriente.
 		var s: float = LEDGES[next_step][0] - 100.0
 		next_step = (next_step + 1) % LEDGES.size()
 		var deep: Vector2 = Bed.deep_band(self, s, bank_y_at(s, FAR_EDGE), bank_y_at(s, NEAR_EDGE))
 		hull.place(s, (deep.x + deep.y) * 0.5, bend_angle(s))
-		camera.position = iso(boat_position(), -slope.wave(fposmod(downstream, REACH_LENGTH), cross_stream)) + look_ahead # Las olas suben y bajan al kayak, no a la cámara.
+		camera.position = iso(boat_position(), -slope.wave(fposmod(downstream, reach_length), cross_stream)) + look_ahead # Las olas suben y bajan al kayak, no a la cámara.
 	else:
 		return
 	get_viewport().set_input_as_handled()
@@ -146,9 +119,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 func _ready() -> void:
 	rocks.append(boulder)
 	place_headlands()
+	thread = Vein.new(self)
+	shelters = Shelters.new(self)
 	place_test_rocks()
 	place_ledge_rocks()
 	place_sunken_rocks()
+	place_piles()
 	scatter_rocks()
 	# Cada roca con su silueta. Las diagonales llevan el agua hacia el canal y las
 	# piedritas son redondas. El bloque central también: no debe frenar la vena.
@@ -220,9 +196,8 @@ func _ready() -> void:
 	if not Engine.is_editor_hint():
 		model = Model.new()
 		add_child(model)
-		bends = BendWater.new(self)
 		water = Field.new()
-		water.configure(self, rocks, bends, true)
+		water.configure(self, rocks, shelters)
 		water.holes = slope.holes
 		for rock in headlands:
 			slope.trains.append(Wave.after(self, water, rock))
@@ -232,13 +207,6 @@ func _ready() -> void:
 		show_navigation_title()
 
 
-# Rocas de costa: distancia, margen (-1 izquierda, 1 derecha) y contorno, con x río
-# abajo e `y` desde la orilla hacia el agua; lo negativo queda en tierra. Angostan el
-# cauce y el agua se acelera en el paso. Dos enfrentadas harían un cañadón.
-const HEADLANDS := [
-	[690.0, -1, [Vector2(-150, -90), Vector2(-120, 20), Vector2(-70, 95), Vector2(-25, 145), Vector2(30, 160),
-		Vector2(75, 130), Vector2(100, 60), Vector2(120, -30), Vector2(100, -100), Vector2(-30, -130)]],
-]
 var headlands: Array[Rock] = []
 
 
@@ -255,10 +223,6 @@ func place_headlands() -> void:
 		headlands.append(rock)
 
 
-# Tramos de costa rocosa: desde dónde y hasta dónde. En las dos márgenes, rocas grandes
-# clavadas mitad en tierra y mitad en el agua, casi pegadas y con algún claro; detrás,
-# en tierra, otras que son sólo dibujo.
-const ROCKY_COAST := [[2470.0, 3330.0]]
 const PASSAGE := 60.0 # Lo que queda libre entre una de ellas y una roca del medio.
 
 
@@ -356,8 +320,8 @@ func place_test_rocks() -> void:
 func scatter_rocks() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2412 # Repetir la misma bajada para comparar.
-	var s := BEND_START + 90.0
-	while s < REACH_LENGTH - 260:
+	var s := course.turns[0].from + 90.0
+	while s < reach_length - 260:
 		s += rng.randf_range(45, 150)
 		var side := -1.0 if rng.randf() < 0.5 else 1.0
 		var radius := lerpf(14, 46, rng.randf())
@@ -369,15 +333,14 @@ func scatter_rocks() -> void:
 		var away := radius * rng.randf_range(0.1, 0.6)
 		if rng.randf() < 0.35 and passage < room - radius:
 			away = lerpf(passage, room - radius, pow(rng.randf(), 2.0))
-		# El interior de los dos giros grandes guarda su eddy y su agua lenta.
-		var inside := (s < BEND_START + ARC + 60 and side < 0) or (absf(s - RIGHT_START - ARC * 0.5) < ARC * 0.6 and side > 0)
+		var inside := shelters.kept_clear(s, side)
 		var at := Vector2(s, bank - side * away)
 		if inside or away + radius > room or not clear_of_rocks(at, radius + 60):
 			continue
 		rocks.append(Rock.new(at, radius, smooth))
 	for side: float in [-1.0, 1.0]:
 		s = 20.0
-		while s < REACH_LENGTH - 20:
+		while s < reach_length - 20:
 			var radius := lerpf(4, 14, pow(rng.randf(), 1.5))
 			var at := Vector2(s, bank_y_at(s, FAR_EDGE if side < 0 else NEAR_EDGE) - side * radius * rng.randf_range(0.3, 1.0))
 			var hidden := side < 0 and bank_hidden(s)
@@ -413,51 +376,18 @@ func bank_hidden(s: float) -> bool:
 	return flat(ahead.normalized(), 0).x < 0.1
 
 
-# Largadas de prueba (G): las olas en agua abierta, la roca de costa, la costa rocosa, las dos rocas sumergidas, el escalón con muchas rocas,
+# Largadas de prueba (G): los tres montones, las olas en agua abierta, la roca de costa, la costa rocosa, las dos rocas sumergidas, el escalón con muchas rocas,
 # cara ancha y diagonal.
-const TEST_RUNS := [Vector2(4300, 0), Vector2(430, 20), Vector2(2400, 0), Vector2(5080, -56), Vector2(5500, 0), Vector2(5690, 0), Vector2(2430, 25), Vector2(2900, -10)]
+const TEST_RUNS := [Vector2(1130, 60), Vector2(1420, -60), Vector2(4230, -60), Vector2(4300, 0), Vector2(430, 20), Vector2(2400, 0), Vector2(5080, -56), Vector2(5500, 0), Vector2(5690, 0), Vector2(2430, 25), Vector2(2900, -10)]
 var next_run := 0
 
 
-# Rocas sobre los escalones: en cuál, a qué altura del ancho (-1 margen izquierda,
-# 1 derecha), tamaño, si queda al ras, forma y si es redondeada. Quedan justo sobre
-# el borde; lo que pasa ahí sale de `river_slope.gd` y `river_rock.gd`. Las que
-# sobresalen no tapan la franja profunda, y contra la costa o están calzadas o
-# dejan pasar al kayak: un hueco intermedio sería una trampa.
-const LEDGE_ROCKS := [
-	[0, -0.2, 40.0, false, "cuña", false],
-	[0, 0.32, 26.0, true, "ancha", false],
-	[0, 0.92, 36.0, false, "redonda", true],
-	[1, -0.7, 28.0, true, "larga", true],
-	[1, 0.88, 38.0, false, "diagonal", false],
-	[2, 0.3, 30.0, false, "cuña", false],
-	[2, -0.92, 38.0, false, "redonda", true],
-	[3, -0.1, 28.0, true, "ancha", false],
-	[3, 0.95, 36.0, false, "ancha", false],
-	[4, -0.2, 44.0, false, "diagonal", false],
-	[5, -0.68, 26.0, true, "ancha", true],
-	[5, 0.1, 36.0, false, "cuña", false],
-	[6, 0.88, 42.0, false, "redonda", false],
-	[6, -0.75, 32.0, false, "diagonal", false],
-	[7, -0.05, 32.0, true, "ancha", false],
-	# Muchas en la misma línea: entre una y otra, una bajada.
-	[8, -1.0, 28.0, false, "redonda", true],
-	[8, -0.63, 33.0, false, "cuña", false],
-	[8, 0.388, 23.0, false, "ancha", false],
-	[8, 1.0, 30.0, false, "diagonal", false],
-	[9, 0.2, 42.0, false, "cuña", false],
-	[9, -0.4, 28.0, true, "redonda", true],
-	[10, -0.92, 40.0, false, "diagonal", false],
-	[10, 0.66, 26.0, true, "ancha", false],
-]
-
-
-# Rocas del todo sumergidas, lejos de un escalón: distancia, a qué altura del
-# ancho, tamaño, cuánta agua tienen encima, forma y si es redondeada.
-const SUNKEN_ROCKS := [
-	[5195.0, -0.35, 42.0, 10.0, "ancha", true],
-	[5590.0, 0.0, 42.0, 4.0, "ancha", false],
-]
+func place_piles() -> void:
+	for data: Array in Map.PILES:
+		var rock := Rock.new(Vector2(data[0], bank_y_at(data[0], FAR_EDGE if data[1] < 0 else NEAR_EDGE)), data[2])
+		rock.turn = base_velocity(rock.at.x, rock.at.y).angle()
+		rock.pile_up(self, data[3], data[1], data[4])
+		rocks.append(rock)
 
 
 func place_sunken_rocks() -> void:
@@ -520,56 +450,12 @@ func clear_of_rocks(at: Vector2, margin: float) -> bool:
 	return true
 
 
-func current_anchors() -> Dictionary:
-	# Datos de esta S y sus recodos. INF consulta el eje profundo local.
-	var axis := {}
-	for s: float in [0, 100, 230, 330, 510, 700, 850, 990, 1160, BEND_START - 350]:
-		axis[s] = INF
-	for rock in headlands: # La vena busca el paso.
-		var tip := rock.at.x + rock.shoulder_x
-		for s: float in [tip - 170.0, tip - 20.0, tip + 60.0, tip + 240.0]:
-			axis[s] = INF
-	for bend: float in [BEND_START, RIGHT_START]:
-		var outside := 1 if bend == BEND_START else -1
-		var exit_end := bend + ARC + EXIT_RUN
-		for s: float in [bend, bend + ARC, exit_end, bend + BEND_LENGTH]:
-			axis[s] = INF
-		for s: float in [bend + ARC * 0.62, exit_end + ARC * 0.62]:
-			axis[s] = bank_y_at(s, NEAR_EDGE if outside > 0 else FAR_EDGE) - outside * 5.0
-			outside = -outside
-	return axis
-
-
-func bay_shelter(p: Vector2) -> float:
-	return smoothstep(1030, 1120, p.x) * (1 - smoothstep(1210, 1300, p.x)) * smoothstep(125, 164, -p.y)
-
-
-# La boca de la bahía, para dibujar dónde empieza su reparo.
-func bay_line(p: Vector2) -> Dictionary:
-	return {
-		"distance": p.y + 145.0,
-		"strength": smoothstep(1050, 1110, p.x) * (1 - smoothstep(1220, 1280, p.x)),
-		"along": Vector2.RIGHT,
-	}
-
-
 func show_navigation_title() -> void:
 	$"../HUD/Title".text = "Keep High — Laboratorio del río · Q caudal ×%.2f · G rocas de prueba · H escalones · E estudio del kayak" % Field.DISCHARGE[discharge_index]
 
 
 func river_rate(p: Vector2, v: Vector2) -> Vector2:
-	if p.x < BEND_START:
-		return Vector2(v.x, v.y - channel_slope(p.x) * v.x)
-	var tangent := Vector2.from_angle(bend_angle(p.x))
-	var s := p.x - (RIGHT_START if p.x >= RIGHT_START else BEND_START)
-	var curvature := 0.0
-	if s < ARC:
-		curvature = -1.0 / RADIUS
-	elif s >= ARC + EXIT_RUN and s < BEND_LENGTH:
-		curvature = 1.0 / RADIUS
-	if p.x >= RIGHT_START:
-		curvature = -curvature
-	return Vector2(v.dot(tangent) / (1.0 - curvature * p.y), tangent.cross(v))
+	return course.rate(p, v)
 
 
 func _physics_process(delta: float) -> void:
@@ -579,19 +465,9 @@ func _physics_process(delta: float) -> void:
 	hull.advance(self, delta)
 	model.advance(hull, delta)
 	model.ride(self, hull, delta)
-	camera.position = iso(boat_position(), -slope.wave(fposmod(downstream, REACH_LENGTH), cross_stream)) + look_ahead # Las olas suben y bajan al kayak, no a la cámara.
+	camera.position = iso(boat_position(), -slope.wave(fposmod(downstream, reach_length), cross_stream)) + look_ahead # Las olas suben y bajan al kayak, no a la cámara.
 	queue_redraw()
 	craft.queue_redraw()
-
-
-func channel_y(along: float) -> float:
-	var x := fposmod(along, REACH_LENGTH)
-	return (100.0 * smoothstep(100, 330, x) - 190.0 * smoothstep(330, 700, x)
-		+ 90.0 * smoothstep(700, 990, x))
-
-
-func channel_slope(x: float) -> float:
-	return (channel_y(x + 0.5) - channel_y(x - 0.5))
 
 
 func boat_position() -> Vector2:
@@ -599,40 +475,20 @@ func boat_position() -> Vector2:
 
 
 func bend_angle(s: float) -> float:
-	var local_s := s - (RIGHT_START if s >= RIGHT_START else BEND_START)
-	var angle := -clampf(local_s / RADIUS, 0, ANGLE) + clampf((local_s - ARC - EXIT_RUN) / RADIUS, 0, ANGLE)
-	return -angle if s >= RIGHT_START else angle
+	return course.angle(s)
 
 
 func river_point(s: float, across: float) -> Vector2:
-	if s <= BEND_START:
-		return Vector2(s, channel_y(s) + across)
-	var center := Vector2(BEND_START, 0) + bend_offset(s - BEND_START)
-	center.x += clampf(s - BEND_START - BEND_LENGTH, 0, RIGHT_START - BEND_START - BEND_LENGTH)
-	if s >= RIGHT_START:
-		center += bend_offset(s - RIGHT_START) * Vector2(1, -1)
-	return center + Vector2.from_angle(bend_angle(s) + PI / 2) * across
-
-
-func bend_offset(distance: float) -> Vector2:
-	var a := clampf(distance / RADIUS, 0, ANGLE)
-	var center := RADIUS * Vector2(sin(a), cos(a) - 1)
-	var exit_tangent := Vector2.from_angle(-ANGLE)
-	center += exit_tangent * clampf(distance - ARC, 0, EXIT_RUN)
-	var b := clampf((distance - ARC - EXIT_RUN) / RADIUS, 0, ANGLE)
-	center += (RADIUS * Vector2(sin(b), 1 - cos(b))).rotated(-ANGLE)
-	return center
+	return course.point(s, across)
 
 
 ## Corriente superficial sin efectos locales, en unidades de mundo/s (no de pantalla).
 func base_velocity(along: float, _across: float) -> Vector2:
-	if along < BEND_START:
-		return current_speed * Vector2(1, channel_slope(along)).normalized()
-	return current_speed * Vector2.from_angle(bend_angle(along))
+	return current_speed * course.tangent(along)
 
 
 func kayak_water(p: Vector2) -> Vector2:
-	return water.velocity(self, fposmod(p.x, REACH_LENGTH), p.y)
+	return water.velocity(self, fposmod(p.x, reach_length), p.y)
 
 
 func flow_at(along: float, across: float) -> float:
@@ -645,11 +501,11 @@ func bank_y(edge: Array) -> float:
 
 func bank_y_at(along: float, edge: Array) -> float:
 	var start: Vector2 = edge[0]
-	var x := start.x + fposmod(along - start.x, REACH_LENGTH)
+	var x := start.x + fposmod(along - start.x, reach_length)
 	for i in range(1, edge.size() + 1):
 		var finish: Vector2 = edge[i % edge.size()]
 		if i == edge.size():
-			finish.x += REACH_LENGTH
+			finish.x += reach_length
 		if x <= finish.x:
 			return lerpf(start.y, finish.y, inverse_lerp(start.x, finish.x, x))
 		start = finish
@@ -696,8 +552,8 @@ func measure_steps() -> void:
 
 
 func level_at(p: Vector2) -> float:
-	var lap := floorf(p.x / river_point(REACH_LENGTH, 0).x)
-	var here := p - lap * river_point(REACH_LENGTH, 0) if lap != 0.0 else p
+	var lap := floorf(p.x / river_point(reach_length, 0).x)
+	var here := p - lap * river_point(reach_length, 0) if lap != 0.0 else p
 	var fallen := lap * slope.drop
 	var s := INF # Buscar la sección cuesta: una vez para todos los escalones vecinos.
 	var u := 0.0
@@ -737,7 +593,7 @@ func river_beside(at: Vector2, offset: Vector2) -> Vector2:
 func section_near(p: Vector2, s: float) -> float:
 	for iteration in 16:
 		var ahead := (p - river_point(s, 0)).dot(Vector2.from_angle(bend_angle(s)))
-		s = clampf(s + clampf(ahead, -250.0, 250.0), 0.0, REACH_LENGTH)
+		s = clampf(s + clampf(ahead, -250.0, 250.0), 0.0, reach_length)
 		if absf(ahead) < 0.02:
 			break
 	return s
@@ -757,7 +613,7 @@ func _draw() -> void:
 	var size := get_viewport_rect().size / camera.zoom
 	var screen := Rect2(camera.position - size * 0.5, size)
 	for reach: int in [-1, 0, 1]:
-		var origin := reach * river_point(REACH_LENGTH, 0)
+		var origin := reach * river_point(reach_length, 0)
 		var shift := iso(origin, 0)
 		for i in drawn_rocks.size():
 			var rock: Rock = drawn_rocks[i]
@@ -841,12 +697,12 @@ func place_rocks_on_screen() -> void:
 
 func draw_reaches(mesh: ArrayMesh, on: Node2D = self) -> void:
 	for reach in range(-1, 2):
-		on.draw_mesh(mesh, null, Transform2D(0.0, iso(reach * river_point(REACH_LENGTH, 0), 0)))
+		on.draw_mesh(mesh, null, Transform2D(0.0, iso(reach * river_point(reach_length, 0), 0)))
 
 
 # A qué altura está la tierra junto a una margen.
 func land_top(s: float, side: float) -> float:
-	var low := slope.level(s, bank_y_at(minf(s, REACH_LENGTH - 0.01), FAR_EDGE if side < 0.0 else NEAR_EDGE))
+	var low := slope.level(s, bank_y_at(minf(s, reach_length - 0.01), FAR_EDGE if side < 0.0 else NEAR_EDGE))
 	if side > 0.0:
 		return low + 10.0
 	var even := 0.0
@@ -861,12 +717,12 @@ func build_land(side: float) -> ArrayMesh:
 	var points := PackedVector2Array()
 	var colors := PackedColorArray()
 	var edge: Array = FAR_EDGE if side < 0.0 else NEAR_EDGE
-	var count := ceili(REACH_LENGTH / 12.0)
+	var count := ceili(reach_length / 12.0)
 	var rims := []
 	for i in count + 1:
-		var s := REACH_LENGTH * i / count
-		var at := river_point(s, bank_y_at(minf(s, REACH_LENGTH - 0.01), edge))
-		var low := slope.level(s, bank_y_at(minf(s, REACH_LENGTH - 0.01), edge))
+		var s := reach_length * i / count
+		var at := river_point(s, bank_y_at(minf(s, reach_length - 0.01), edge))
+		var low := slope.level(s, bank_y_at(minf(s, reach_length - 0.01), edge))
 		var top := land_top(s, side)
 		rims.append([at, low, top])
 	var inland := flat(Vector2(0.0, side * 10000.0), 0.0)

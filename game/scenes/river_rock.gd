@@ -43,6 +43,13 @@ var slick := 0.0 # Cuánto slide lleva; lo decide `river_slide.gd`.
 var sheet: ArrayMesh # La parte del slide que se pinta sobre la roca.
 var front := 0.0 # Cuánto ancho le planta de frente a la corriente.
 var blunt := 0.0 # Qué parte de su ancho es: 0, de punta o en diagonal; 1, plantada de frente.
+var winding := 1.0 # Sentido en que gira el contorno.
+# Un montón: una roca grande de la que salen otras más chicas. Es un solo obstáculo macizo:
+# entre ellas no pasa agua. La corriente ve el contorno de todas juntas; los choques, las caras
+# de cada una, así que las entradas se sienten como se ven.
+var stones := [] # Las piedras, cada una con su cuerpo. Vacío, es una roca sola.
+var parts: Array[PackedVector2Array] = [] # El contorno de cada una, en los ejes de ésta.
+var offset := Vector2.ZERO # Lo que está corrida una piedra del centro de su montón, en el mundo.
 var breadth := 0.0 # Largo de su mayor cara aguas arriba.
 # Almohada: cuánto rebota la corriente que choca de frente. Slide: cuánto se
 # acelera la que resbala por una cara en diagonal. En partes de la que llega.
@@ -59,6 +66,16 @@ const SHAPES := {
 	"cuña": [Vector2(-0.98, 0.05), Vector2(-0.1, 0.7), Vector2(0.6, 0.6), Vector2(0.8, -0.1), Vector2(0.4, -0.7), Vector2(-0.15, -0.72)],
 	"redonda": [Vector2(0.98, 0.15), Vector2(0.5, 0.74), Vector2(-0.26, 0.82), Vector2(-0.87, 0.43), Vector2(-0.97, -0.22), Vector2(-0.5, -0.74), Vector2(0.34, -0.8), Vector2(0.91, -0.36)],
 	"larga": [Vector2(1.0, 0.0), Vector2(0.71, 0.35), Vector2(-0.17, 0.49), Vector2(-0.87, 0.25), Vector2(-0.98, -0.09), Vector2(-0.64, -0.38), Vector2(0.17, -0.49), Vector2(0.82, -0.29)],
+}
+
+
+# Montones, de tamaño 1: silueta de cada piedra, dónde va, tamaño y giro. La primera es
+# la grande, clavada en la costa; las demás le salen del cuerpo. `x`, río abajo; `y`,
+# desde la orilla hacia el agua.
+const PILES := {
+	"hombro": [["ancha", Vector2.ZERO, 1.0, 0.0], ["cuña", Vector2(0.62, 0.52), 0.55, 0.5]],
+	"escolta": [["cuña", Vector2.ZERO, 1.0, 0.2], ["ancha", Vector2(-0.6, 0.45), 0.46, 0.3], ["diagonal", Vector2(0.78, 0.2), 0.6, 0.0]],
+	"trepada": [["ancha", Vector2.ZERO, 1.0, 0.1], ["cuña", Vector2(0.15, 0.78), 0.42, 0.9], ["ancha", Vector2(0.72, 0.25), 0.62, -0.4], ["cuña", Vector2(-0.62, 0.3), 0.4, 0.0]],
 }
 
 
@@ -80,9 +97,69 @@ func take_shape(kind: String, mirrored := false) -> void:
 	set_outline(shape)
 
 
-# Contorno convexo alrededor de `at`, x río abajo, y hacia la derecha.
+# Arma un montón clavado en una margen. Va después de saber hacia dónde corre el agua
+# ahí (`turn`).
+func pile_up(view, kind: String, side: int, mirrored := false) -> void:
+	var size := radius
+	var edge: Array = view.FAR_EDGE if side < 0 else view.NEAR_EDGE
+	var flip := Vector2(-1.0 if mirrored else 1.0, -side)
+	stones.clear()
+	parts.clear()
+	var whole := PackedVector2Array()
+	for data: Array in PILES[kind]:
+		var shape := PackedVector2Array()
+		for p: Vector2 in SHAPES[data[0]]:
+			shape.append(p.rotated(data[3]) * flip * data[2] * size)
+		if flip.x * flip.y < 0.0:
+			shape.reverse()
+		var middle: Vector2 = data[1] * flip * size
+		var stone = get_script().new(at, 1.0)
+		stone.set_outline(shape)
+		stone.turn = turn
+		stone.offset = middle.rotated(turn)
+		stones.append(stone)
+		var placed := Transform2D(0.0, middle) * shape
+		parts.append(placed)
+		whole = placed if whole.is_empty() else Geometry2D.merge_polygons(whole, placed)[0]
+	set_outline(whole)
+	# La grande, mitad en tierra y mitad en el agua, como cualquier roca de la costa.
+	at.y = view.bank_y_at(at.x, edge) - side * size * 0.15
+	root(side, view.bank_y_at(at.x, edge) - at.y)
+	for stone in stones:
+		stone.at = view.river_beside(at, stone.offset)
+		stone.root(side, view.bank_y_at(stone.at.x, edge) - stone.at.y)
+
+
+# La piedra que recibe el agua primero.
+func lead():
+	if stones.is_empty():
+		return self
+	var first = null
+	var least := INF
+	for stone in stones:
+		for p: Vector2 in stone.outline:
+			var along: float = p.x + stone.offset.rotated(-turn).x
+			if along < least:
+				least = along
+				first = stone
+	return first
+
+
+# Si un punto del borde de una de sus piedras queda adentro de otra.
+func under_another(p: Vector2, stone) -> bool:
+	if stones.is_empty():
+		return false
+	var here: Vector2 = (stone.offset + p).rotated(-turn)
+	for other in stones:
+		if other != stone and surface_of(other.outline, here - other.offset.rotated(-turn))[0] < 0.0:
+			return true
+	return false
+
+
+# Contorno alrededor de `at`, x río abajo, y hacia la derecha.
 func set_outline(shape: PackedVector2Array, real := true) -> void:
 	outline = shape
+	winding = signf(Solid.area(shape))
 	shaped = real
 	if real:
 		radius = 0.0
@@ -121,21 +198,32 @@ func rim_point(i: int) -> Vector2:
 func face_normal(i: int) -> Vector2:
 	var a := outline[i]
 	var b := outline[(i + 1) % outline.size()]
-	var normal := (b - a).orthogonal().normalized()
-	return normal if normal.dot(a + b) >= 0 else -normal
+	return (b - a).orthogonal().normalized() * winding
 
 
 # Distancia de un punto al contorno (negativa adentro) y hacia dónde se sale.
 # Punto y dirección en los ejes de la roca.
 func surface_from(p: Vector2) -> Array:
+	if parts.is_empty():
+		return surface_of(outline, p)
+	var nearest := []
+	for part in parts:
+		var found := surface_of(part, p)
+		if nearest.is_empty() or found[0] < nearest[0]:
+			nearest = found
+	return nearest
+
+
+static func surface_of(shape: PackedVector2Array, p: Vector2) -> Array:
+	var spin := signf(Solid.area(shape))
 	var best := INF
 	var out := Vector2.LEFT
 	var deepest := -INF
 	var exit := Vector2.LEFT
-	for i in outline.size():
-		var a := outline[i]
-		var b := outline[(i + 1) % outline.size()]
-		var normal := face_normal(i)
+	for i in shape.size():
+		var a := shape[i]
+		var b := shape[(i + 1) % shape.size()]
+		var normal := (b - a).orthogonal().normalized() * spin
 		var height := (p - a).dot(normal)
 		if height > deepest:
 			deepest = height
@@ -310,7 +398,9 @@ func eased_crossing(distance: float, band: float) -> float:
 func separation(center: Vector2, boat: Vector2, heading: float) -> Vector2:
 	var axis := Vector2.from_angle(heading)
 	if shaped:
-		return face_separation(boat - center - axis * 24, boat - center + axis * 26)
+		var tail := boat - center - axis * 24
+		var nose := boat - center + axis * 26
+		return face_separation(tail, nose) if parts.is_empty() else pile_separation(tail, nose)
 	var nearest := boat + axis * clampf((center - boat).dot(axis), -24, 26)
 	var delta := nearest - center
 	var depth := radius + 11.0 - delta.length()
@@ -323,24 +413,42 @@ func separation(center: Vector2, boat: Vector2, heading: float) -> Vector2:
 	return delta.normalized() * depth
 
 
+# En un montón la aparta primero la piedra que más la pisa, y después las otras.
+func pile_separation(tail: Vector2, nose: Vector2) -> Vector2:
+	var total := Vector2.ZERO
+	for pass_by in 12:
+		var most := Vector2.ZERO
+		for part in parts:
+			var push := face_separation(tail + total, nose + total, part)
+			if push.length() > most.length():
+				most = push
+		total += most
+		if most.length() < 0.002:
+			break
+	return total
+
+
 # La misma cápsula contra las caras de verdad: así se puede resbalar por ellas.
-func face_separation(tail: Vector2, nose: Vector2) -> Vector2:
+func face_separation(tail: Vector2, nose: Vector2, shape := PackedVector2Array()) -> Vector2:
+	if shape.is_empty():
+		shape = outline
 	tail = tail.rotated(-turn)
 	nose = nose.rotated(-turn)
+	var spin := signf(Solid.area(shape))
 	var gap := INF
 	var push := Vector2.ZERO
-	var crossed: bool = surface_from(tail)[0] <= 0.0 or surface_from(nose)[0] <= 0.0
+	var crossed: bool = surface_of(shape, tail)[0] <= 0.0 or surface_of(shape, nose)[0] <= 0.0
 	var shallow := -INF
 	var exit := Vector2.LEFT
-	for i in outline.size():
-		var a := outline[i]
-		var b := outline[(i + 1) % outline.size()]
+	for i in shape.size():
+		var a := shape[i]
+		var b := shape[(i + 1) % shape.size()]
 		var pair := Geometry2D.get_closest_points_between_segments(tail, nose, a, b)
 		var delta := pair[0] - pair[1]
 		if delta.length() < gap:
 			gap = delta.length()
 			push = delta
-		var normal := face_normal(i)
+		var normal := (b - a).orthogonal().normalized() * spin
 		var height := minf((tail - a).dot(normal), (nose - a).dot(normal))
 		if height > shallow:
 			shallow = height
@@ -370,7 +478,7 @@ func eddyline(p: Vector2) -> Dictionary:
 # `spot` es dónde cae en pantalla el centro de la roca.
 func draw_body(view, spot: Vector2, on: Node2D = view) -> void:
 	if not body:
-		body = solid_in(view).build_body(view, self)
+		body = Solid.build_pile(view, stones) if stones else solid_in(view).build_body(view, self)
 	on.draw_mesh(body, null, Transform2D(0.0, spot))
 
 

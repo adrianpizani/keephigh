@@ -20,10 +20,10 @@ func matches(view, water: Callable) -> bool:
 	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
 	var ground: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
 	# Las secciones parejas y las que marcan los escalones, como en la malla.
-	var count := ceili(view.REACH_LENGTH / layer.STEP)
+	var count := ceili(view.reach_length / layer.STEP)
 	var sections: Array = view.slope.breaks()
 	for i in count + 1:
-		sections.append(view.REACH_LENGTH * i / count)
+		sections.append(view.reach_length * i / count)
 	sections.sort()
 	if ground.size() < sections.size() * layer.ROWS:
 		return false
@@ -62,10 +62,10 @@ func edges_marked(view) -> bool:
 	var odd = view.Rock.new(Vector2(500, 10), 20, false, 1)
 	odd.set_outline(PackedVector2Array([Vector2(22, -4), Vector2(6, 25), Vector2(-18, 9), Vector2(2, -13)]))
 	ok = ok and odd.wake_point(0, 1).is_equal_approx(Vector2(504, 35)) and odd.wake_point(0, -1).is_equal_approx(Vector2(504, -3))
-	var eddy = view.bends.eddy
+	var eddy = view.shelters.eddies[0]
 	var canal: Vector4 = layer.eddyline(view, view.water, eddy.point_at(Vector2(0, 1.15)))
 	ok = ok and absf(canal.x) < 0.01 and canal.y > 0.9
-	ok = ok and view.bay_shelter(Vector2(1160, -145)) > 0.4 and view.bay_shelter(Vector2(1160, -145)) < 0.6
+	ok = ok and view.shelters.bay(Vector2(1160, -145)).x > 0.4 and view.shelters.bay(Vector2(1160, -145)).x < 0.6
 	ok = ok and layer.eddyline(view, view.water, Vector2(1160, -145)).y > 0.9
 	# Antes de la costa rocosa, lejos de rocas, no hay ningún borde.
 	return ok and layer.eddyline(view, view.water, Vector2(2450, 0)).y == 0.0

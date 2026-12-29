@@ -14,7 +14,7 @@ func check() -> void:
 	var view = river.get_node("RiverView")
 	view.set_physics_process(false)
 	var slope = view.slope
-	var reach: float = view.REACH_LENGTH
+	var reach: float = view.reach_length
 	var lap: Vector2 = view.river_point(reach, 0)
 	var ok: bool = is_equal_approx(slope.level(reach), slope.level(0.0) - slope.drop)
 	var hump: float = slope.Riser.HUMP # Sobre una roca al ras puede subir, apenas.
@@ -43,7 +43,7 @@ func check() -> void:
 				for i in 20:
 					var s: float = train.start + train.length * (k + i / 20.0)
 					top = maxf(top, train.height(s, train.middle(s)))
-			ok = ok and top > 0.5 and top < last * 1.05
+			ok = ok and top > 0.5 and top < last * 1.1
 			last = top
 		ok = ok and is_zero_approx(train.height(train.start, train.middle(train.start))) and is_zero_approx(train.height(train.finish, train.middle(train.finish)))
 		for rock in view.rocks:

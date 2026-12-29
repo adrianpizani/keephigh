@@ -104,8 +104,8 @@ static func jet(view, field, s: float) -> Vector2:
 		weight += pow(speed, 6.0)
 		place += y * pow(speed, 6.0)
 	speeds.sort()
-	# No el máximo: junto a una roca hay un hilo más rápido que no es el chorro.
-	return Vector2(place / maxf(weight, 0.001), speeds[int(speeds.size() * 0.8)])
+	# La del medio: el máximo puede ser un hilo junto a una roca, que no es el chorro.
+	return Vector2(place / maxf(weight, 0.001), speeds[int(speeds.size() * 0.5)])
 
 
 func middle(s: float) -> float:

@@ -33,7 +33,15 @@ En la referencia uniforme (`base_velocity`), la dirección sigue el trazado y la
 
 **Rocas apoyadas:** cada roca es un solo cuerpo, de la cima al lecho (`river_rock_solid.gd`), y el agua lo corta. El contorno a flor de agua, que usan la corriente y los choques, es su sección a altura 0. Las caras cruzan la superficie con la misma pendiente y el mismo tono; altura, inclinación y aristas varían en cada roca, siempre igual en cada partida. `river_rock_sunken.gd` dibuja lo hundido hasta el fondo que encuentra: `VISIBLE` y `FADE` regulan cuánto se ve. `section(esquina, altura)` da el contorno a otra altura; lo usará el nivel del agua cuando **Q** tape o descubra rocas.
 
-**Regla de juego en prueba:** la vena tiende a seguir la máxima profundidad, pero no copia cada curva del fondo. Al encontrar la margen cambia de dirección en ángulo. En este recodo el punto de desvío está colocado al 62 % del arco para poder discutir dónde debería ocurrir; no es una ley de reflexión especular ni un valor general para futuros mapas.
+**La vena (reglas acordadas con Adrian, 29 dic 2026):** a partir de dos infografías suyas (`docs/reference/photo_5017190446991609355_x.jpg` y `…356_x.jpg`). Reemplazan los puntos de desvío puestos a mano. Valen para cualquier cauce (`river_thread.gd`):
+
+- **Sigue derecho hasta que la orilla la dobla.** Entra a la curva con el rumbo que traía, choca con la margen de afuera y va pegada a ella. Dónde choca sale de la forma: a mitad de una curva cerrada, más abajo en una abierta.
+- **Al salir sigue más o menos recta** y vuelve de a poco al medio (`SETTLE`). No busca la costa interna de la curva siguiente.
+- **El pozo se cava donde ella se recuesta** (`deep_band`, `river_bed.gd`): contra la margen de afuera, algo más ancho que lo hondo de una recta, con la playa del lado de adentro.
+- **En el pozo toda el agua afloja un 15 %** (`POOL`, `river_current.gd`), porque hay más hondura para la misma agua. A lo ancho, lo más rápido sigue siendo afuera. En un paso angosto no se aplica.
+- **Los rápidos no dependen de la curva.** Que vayan en las rectas y los pozos en las curvas vale para ríos de llanura; en uno de montaña hay rápidos en los dos lados (Adrian). Los pone el mapa.
+
+**El cauce es un dato:** `river_map.gd` tiene lo que pide este río: tramos (largo, grados, corrimiento), márgenes, escalones, olas y rocas. `river_course.gd` lo convierte en lugares del mundo. Otro río es otro archivo como ése.
 
 **Rapidez:** como primera aproximación, en los bajos la corriente superficial corre menos que en la franja profunda. No es una regla hidráulica universal: un estrechamiento somero puede acelerar el agua. Con **Q** se repite la suelta a caudal relativo ×1,35, ×0,75 o ×1, manteniendo fijas la sección mojada y la dirección. Esto permite aislar la rapidez sin afirmar que se hayan calculado un caudal en m³/s, una nueva altura de agua o la pendiente longitudinal.
 
@@ -50,9 +58,13 @@ En la referencia uniforme (`base_velocity`), la dirección sigue el trazado y la
 
 En la recta previa al bloque central, derivar sin remar y mirar el desplazamiento lateral *antes* del contacto, no un rebote al tocar la piedra. El bloque está marcado en el mapa con el lado de paso de la vena: su posición y radio ubican la aproximación, el desvío y la estela aguas abajo. Detrás de una roca hay reparo en estela (agua más quieta o que remonta), no un remolino circular. Las rocas no marcadas crean reparos locales sin redirigir todo el río. No es una simulación automática del impacto.
 
-**Bajo interior de curva:** en el primer recodo izquierdo, la elipse del eddy recorre casi todo el arco de la margen interior. Su eje sigue la costa y deja una franja de agua entre el retorno y tierra. La vuelta es larga porque el reparo es largo, no porque el agua gire más rápido. En el gran recodo derecho, el interior frena la deriva pero no la invierte.
+**Reparos de la costa (`river_shelters.gd`):** una sola regla: si la margen se aparta más rápido de lo que el agua puede seguirla, ahí no llega la corriente. Nadie los coloca.
 
-**En el kayak:** entrar hacia el agua calma por el interior del primer gran giro a izquierda después de la bahía y soltar **↑**. El casco puede remontar sin tocar la costa; al apuntar al canal y remar se puede salir. En el giro grande a derecha, probar la misma entrada lejos de una roca: en la parte abrigada la corriente sigue bajando, aproximadamente al 4,5 % de la rapidez base. La transición llega hasta el borde de la terraza, no hasta el centro del río. Las curvas de salida no reciben este efecto por tener poca profundidad. Las estelas y los contactos con las rocas del mapa navegable siguen actuando sobre el kayak.
+- **Interior de una curva:** en una cerrada el agua remonta, con un eddy que recorre casi todo el arco; en una abierta sólo baja muy lento, al 4,5 %. El límite es un radio de unas 2,1 veces el ancho del río (`TIGHT`). Con más corriente, el eddy vuelve más rápido.
+- **Bahía:** la margen se abre y se vuelve a cerrar. El borde va de punta a punta de la boca. Si se abre de golpe, remonta; si se abre de a poco, el agua queda quieta (`ABRUPT`).
+- **En este río:** las dos primeras curvas giran 80° y remontan; las dos últimas giran 50° y no.
+
+**En el kayak:** entrar hacia el agua calma por el interior de la primera curva y soltar **↑**. El casco puede remontar sin tocar la costa; al apuntar al canal y remar se puede salir. En la tercera, probar la misma entrada: la corriente sigue bajando, pero apenas. A la bahía se entra con la proa un poco río abajo.
 
 **Deriva sin gobierno:** el campo expone un paso de deriva pasiva (`drift`) que recibe posición y tiempo, no el tipo de objeto ni una meta. Lo usan las pruebas automáticas (`tests/river_current.gd`). Un remo suelto o un bote volcado podrán usar esa misma agua; su orientación, inercia o contactos propios se sumarían aparte. La recirculación es estable en este ensayo: no se fuerza una salida después de cierto tiempo.
 
@@ -141,6 +153,16 @@ Una roca que nace en tierra y se mete en el río (`HEADLANDS`, `river_view.gd`).
 - **Dónde:** las muy altas, en la margen lejana; en la cercana taparían el paso. Las comunes van en las dos.
 - **Costa rocosa:** un tramo con las dos márgenes llenas de estas rocas, del tamaño de las grandes de siempre (radio 30 a 54), casi pegadas y con algún claro (`ROCKY_COAST` y `place_rocky_coast`, `river_view.gd`). Se chocan y hacen su eddy, pero no angostan el cauce: para eso tienen que tomar buena parte del ancho. Frente a una roca del medio se meten menos y dejan paso (`PASSAGE`). Detrás, en tierra, hay otras que son sólo dibujo.
 - **Después:** dos enfrentadas son un cañadón; el campo ya acepta las dos márgenes, pero falta probarlo. Adrian prevé una cámara más frontal para eso; todavía no se trabaja con cambios de cámara.
+
+### Montones
+
+Una roca grande de la costa **de la que salen otras más chicas**. Es un solo obstáculo macizo y sirve para tener formas distintas (Adrian, 29 dic 2026).
+
+- **Siempre en la costa.** El primer intento, con piedras encimadas en medio de la corriente, se leía como piedras sueltas con agua entre ellas: un colador.
+- **La unión:** se recorta una roca contra la otra, como la tierra recorta a una roca de costa. De las chicas se dibuja sólo lo que asoma y queda una arista (`build_pile`, `river_rock_solid.gd`). Van apenas más claras, para que la unión se lea cuando dos caras caen en el mismo tono.
+- **Para el agua**, cuenta el contorno de todas juntas. **Para el casco**, las caras de cada una: se choca con lo que se ve.
+- **Formas** (`PILES`, `river_rock.gd`): `hombro`, `escolta` y `trepada`. Van en cualquiera de las dos márgenes y se pueden espejar. Dónde, lo dice el mapa (`PILES`, `river_map.gd`).
+- **Pendiente, rocas separadas que actúan juntas:** es otra cosa. Pasa agua entre ellas; algunas arman almohada y otras terminan siendo sifones o coladores. Se define más adelante.
 
 ### Huecos
 

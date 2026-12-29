@@ -48,12 +48,14 @@ static func build(view, field) -> ArrayMesh:
 		rock.sheet = null
 		if rock.slick > 0.0:
 			var ahead := Film.new()
-			cover_rock(view, rock, behind, ahead)
+			var stone = rock.lead() # En un montón, la piedra que parte el agua.
+			stone.slick = rock.slick
+			cover_rock(view, stone, behind, ahead, rock.under_another.bind(stone)) # Hasta donde empieza otra.
 			rock.sheet = ahead.to_mesh()
 	return behind.to_mesh()
 
 
-static func cover_rock(view, rock, behind: Film, ahead: Film) -> void:
+static func cover_rock(view, rock, behind: Film, ahead: Film, taken: Callable) -> void:
 	var solid = rock.solid_in(view)
 	var ring: int = solid.surface_ring
 	var count: int = solid.edges.size()
@@ -78,9 +80,15 @@ static func cover_rock(view, rock, behind: Film, ahead: Film) -> void:
 			if side * (rim[next] - rim[i]).dot(onward.orthogonal()) <= 0.05 * edge:
 				break
 			var pieces := maxi(1, ceili(edge / STEP))
+			var hidden := false
 			for k in range(1, pieces + 1):
 				var t := k / float(pieces)
+				hidden = taken.call(rim[i].lerp(rim[next], t))
+				if hidden:
+					break
 				line.append([mini(i, next) if absi(i - next) == 1 else count - 1, t if (i < next) == (absi(i - next) == 1) else 1.0 - t, way * (gone + edge * t)])
+			if hidden:
+				break
 			gone += edge
 			i = next
 		if line.is_empty():

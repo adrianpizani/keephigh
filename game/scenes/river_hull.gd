@@ -203,7 +203,7 @@ func river_near(view, world: Vector2) -> Vector2:
 
 func place_world(view, world: Vector2) -> void:
 	var river: Vector2 = river_near(view, world)
-	downstream = fposmod(river.x, view.REACH_LENGTH)
+	downstream = fposmod(river.x, view.reach_length)
 	cross_stream = river.y
 
 
@@ -327,7 +327,7 @@ func foam_brake(view, delta: float) -> float:
 	var inside := 0.0
 	for along: float in [BOW, BOW * 0.5, 0.0, -STERN * 0.5, -STERN]:
 		var at := river_near(view, end_world(view, along))
-		inside += view.slope.foam(fposmod(at.x, view.REACH_LENGTH), at.y) / 5.0
+		inside += view.slope.foam(fposmod(at.x, view.reach_length), at.y) / 5.0
 	var target := minf(1.0, inside * 3.0)
 	foam_hold = lerpf(foam_hold, target, 1.0 - exp(-delta / (FOAM_TIME.x if target > foam_hold else FOAM_TIME.y)))
 	return foam_hold
@@ -346,7 +346,7 @@ func ride_waves(view, delta: float) -> void:
 
 func wave_at(view, offset: Vector2) -> float:
 	var at := river_near(view, position(view) + offset)
-	return view.slope.wave(fposmod(at.x, view.REACH_LENGTH), at.y)
+	return view.slope.wave(fposmod(at.x, view.reach_length), at.y)
 
 
 func drift(view, delta: float) -> void:
@@ -356,7 +356,7 @@ func drift(view, delta: float) -> void:
 	var water: Vector2 = view.water.velocity(view, here.x, here.y)
 	var next: Vector2 = view.water.step(view, here, delta, paddle_velocity * (1.0 - FOAM_PADDLE * held) + slide - water * FOAM_GRIP * held)
 	next.y += shore_brake(view, here, next)
-	downstream = fposmod(next.x, view.REACH_LENGTH)
+	downstream = fposmod(next.x, view.reach_length)
 	cross_stream = next.y
 
 
@@ -378,7 +378,7 @@ func cross_wakes(view, last_pose: Vector3) -> void:
 	var drag := 0.0
 	for rock in view.rocks:
 		# Ninguna estela cruza la costura del tramo repetido.
-		if absf(downstream - last_pose.x) > view.REACH_LENGTH / 2:
+		if absf(downstream - last_pose.x) > view.reach_length / 2:
 			break
 		var crossing: float = rock.entry_drag(Vector2(last_pose.x, last_pose.y), Vector2(downstream, cross_stream))
 		if absf(crossing) > absf(drag):
@@ -403,19 +403,15 @@ func resolve_rocks(view, last_pose: Vector3) -> void:
 		if correction.is_zero_approx():
 			continue
 		var corrected := position(view) + correction
-		if downstream < view.BEND_START:
-			downstream = corrected.x
-			cross_stream = corrected.y - view.channel_y(downstream)
-		else:
-			# Buscar la sección del cauce cuya normal pasa por el punto corregido.
-			for iteration in 8:
-				var tangent := Vector2.from_angle(view.bend_angle(downstream))
-				var residual: Vector2 = corrected - view.river_point(downstream, 0)
-				cross_stream = residual.dot(Vector2(-tangent.y, tangent.x))
-				var advance_along := residual.dot(tangent)
-				if absf(advance_along) < 0.0002:
-					break
-				downstream += advance_along
+		# La sección del cauce cuya normal pasa por el punto corregido.
+		for iteration in 8:
+			var tangent := Vector2.from_angle(view.bend_angle(downstream))
+			var residual: Vector2 = corrected - view.river_point(downstream, 0)
+			cross_stream = residual.dot(Vector2(-tangent.y, tangent.x))
+			var advance_along := residual.dot(tangent)
+			if absf(advance_along) < 0.0002:
+				break
+			downstream += advance_along
 		var bounded: float = clampf(cross_stream, view.bank_y(view.FAR_EDGE) + view.HULL_CLEARANCE,
 			view.bank_y(view.NEAR_EDGE) - view.HULL_CLEARANCE)
 		if not is_equal_approx(bounded, cross_stream):

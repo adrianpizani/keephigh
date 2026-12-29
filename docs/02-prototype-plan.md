@@ -390,11 +390,9 @@ Acordado el 27 dic 2026, antes de seguir con lomos, huecos y olas. Un laboratori
 
 Anotados el 28 dic 2026 a pedido de Adrian, para revisarlos al terminar con los desniveles. El río de prueba define cómo funciona cada fenómeno; los mapas van a usar esas definiciones. Falta:
 
-- **Cauce:** su forma y sus dos curvas están escritas en `river_view.gd`; deberían ser datos del mapa.
-- **Reparos de curva:** el eddy y el agua calma están colocados a mano para esas dos curvas (`bend_water.gd`); deberían salir de la forma de cualquier recodo.
-- **Bahía:** es un caso único.
-- **Desnivel y kayak:** un escalón sólo cambia la altura del agua. Falta definir qué le hace al bote según cuánto baja y con qué ángulo y velocidad llega.
-- **Conjuntos de rocas:** superpuestas, formando un solo cuerpo. Falta definir cómo las rodea el agua.
+- **Cauce, reparos de curva y bahía** ← *resueltos el 29 dic 2026*: el cauce es un dato del mapa (`river_map.gd`) y los reparos salen de la forma de la costa. Las reglas, en [`04-river-model.md`](04-river-model.md). Falta probarlas con un segundo mapa.
+- **Desnivel y kayak:** pasa a la etapa del bote, junto con hacia dónde empuja cada feature (Adrian, 29 dic 2026).
+- **Conjuntos de rocas** ← *resuelto en parte el 29 dic 2026*: los montones macizos ya existen. Las rocas separadas que actúan juntas, con agua entre ellas, sifones y coladores, quedan para definir.
 - **Rocas del fondo:** ya hay rocas sumergidas que arman huecos. Las que sólo se ven en el fondo no existen todavía; hacen falta para poblar los bajos.
 
 ### Rocas apoyadas en el lecho

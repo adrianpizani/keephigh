@@ -3,7 +3,7 @@ extends RefCounted
 # El campo sólo conoce el cauce y los elementos habilitados del mapa. No
 # conoce al kayak ni al observador.
 const Rock := preload("res://scenes/river_rock.gd")
-const BendWater := preload("res://scenes/bend_water.gd")
+const Shelters := preload("res://scenes/river_shelters.gd")
 const Eddy := preload("res://scenes/river_eddy.gd")
 const DISCHARGE := [1.0, 1.35, 0.75]
 const SHORE_BLEND := 25.0
@@ -11,6 +11,9 @@ const STILL_WATER := 4.0
 # Cuánto desvía la eddyline al agua que entraría en el reparo de una roca.
 # 0: nada, es fácil entrar; 1: cerca completa, hay que cruzarla remando fuerte.
 const EDDY_FENCE := 0.3
+# Cuánto afloja toda la corriente donde la vena se recuesta: ahí hay un pozo, y la misma
+# agua por más hondura va más despacio. A lo ancho, lo más rápido sigue siendo afuera.
+const POOL := 0.15
 # Distancia, a cada lado de una unión de tramos, en que la vena va girando.
 const TURN_BLEND := 40.0
 # Cuánto del angostamiento se vuelve velocidad. El resto lo toma la hondura: con 1, en
@@ -19,11 +22,9 @@ const SQUEEZE := 0.6
 var rocks: Array[Rock] = []
 var eddies: Array[Eddy] = []
 var holes := [] # Detrás de las rocas tapadas.
-var bends: BendWater
-var bay: Callable
+var shelters: Shelters
 var sections := PackedFloat32Array()
 var vertices := PackedVector2Array()
-var impacts := PackedInt32Array()
 # Almohada y slide en el último punto consultado; sólo los usa el dibujo.
 var struck := Vector2.ZERO
 var arriving := Vector2.ZERO # La corriente antes de encontrar rocas o reparos.
@@ -33,10 +34,9 @@ const STRETCH := 64.0
 var by_stretch := {}
 
 
-func configure(view, obstacles: Array, terraces: BendWater = null, with_bay := false) -> void:
+func configure(view, obstacles: Array, from_shape: Shelters = null) -> void:
 	rocks.assign(obstacles)
-	bends = terraces
-	bay = view.bay_shelter if with_bay else Callable()
+	shelters = from_shape
 	by_stretch.clear()
 	for rock in rocks:
 		var from: float = rock.at.x - rock.radius - rock.strike_reach()
@@ -46,40 +46,33 @@ func configure(view, obstacles: Array, terraces: BendWater = null, with_bay := f
 				by_stretch[stretch] = []
 			by_stretch[stretch].append(rock)
 	eddies.clear()
-	if bends:
-		eddies.append(bends.eddy)
-	# Sección → lateral. INF pide el centro de la franja profunda.
-	var axis: Dictionary = view.current_anchors()
-	var hits := {}
-	for s: float in axis:
-		if is_finite(axis[s]):
-			hits[s] = true
-	for rock in rocks:
-		if rock.bypass_side == 0:
-			continue
-		# El bypass desvía la vena; detrás de la roca queda estela, no una órbita.
-		var s := rock.at.x
-		var clearance := rock.bypass_side * rock.radius * 1.4
-		axis[maxf(0.0, s - 3.0 * rock.radius)] = INF
-		axis[s] = rock.at.y + clearance
-		axis[minf(view.REACH_LENGTH, s + 2.8 * rock.radius)] = rock.at.y + 0.37 * clearance
-		hits[s] = true
-	var ordered := axis.keys()
-	ordered.sort()
+	if shelters:
+		eddies.assign(shelters.eddies)
 	sections.clear()
 	vertices.clear()
-	impacts.clear()
-	for s: float in ordered:
-		var left: float = view.bank_y_at(s, view.FAR_EDGE)
-		var right: float = view.bank_y_at(s, view.NEAR_EDGE)
-		var y: float = axis[s]
-		if is_inf(y):
-			var deep: Vector2 = view.Bed.deep_band(view, s, left, right)
-			y = (deep.x + deep.y) * 0.5
-		if hits.has(s):
-			impacts.append(vertices.size())
+	var last := roundi(view.reach_length / view.thread.STEP)
+	for i in last + 1:
+		var s: float = view.reach_length * i / last
+		var y: float = view.thread.at(s)
+		for rock in rocks:
+			if rock.bypass_side != 0:
+				y = around(rock, s, y)
 		sections.append(s)
-		vertices.append(view.river_point(s, clampf(y, left + 1, right - 1)))
+		vertices.append(view.river_point(s, clampf(y, view.bank_y_at(s, view.FAR_EDGE) + 1, view.bank_y_at(s, view.NEAR_EDGE) - 1)))
+
+
+# Una roca grande en el camino desvía la vena hacia un lado; detrás queda estela, no una
+# órbita, y la vena vuelve a lo suyo.
+func around(rock: Rock, s: float, y: float) -> float:
+	var away := (s - rock.at.x) / rock.radius
+	var clearance := rock.bypass_side * rock.radius * 1.4
+	if away <= -3.0 or away >= 6.0:
+		return y
+	if away <= 0.0:
+		return lerpf(y, rock.at.y + clearance, 1.0 + away / 3.0)
+	if away <= 2.8:
+		return rock.at.y + clearance * lerpf(1.0, 0.37, away / 2.8)
+	return lerpf(rock.at.y + 0.37 * clearance, y, (away - 2.8) / 3.2)
 
 
 func rocks_near(s: float) -> Array:
@@ -114,7 +107,7 @@ func retention(view, p: Vector2) -> float:
 
 
 func bay_cover(p: Vector2) -> float:
-	return float(bay.call(p)) if bay.is_valid() else 0.0
+	return shelters.bay(p).x if shelters else 0.0
 
 
 # La vena es una línea quebrada. Cerca de cada unión la dirección pasa de un
@@ -150,15 +143,16 @@ func velocity(view, s: float, y: float) -> Vector2:
 	var left: float = view.bank_y_at(s, view.FAR_EDGE)
 	var right: float = view.bank_y_at(s, view.NEAR_EDGE)
 	var band: Vector2 = view.Bed.deep_band(view, s, left, right)
-	var depth: float = view.Bed.section_depth(y, left, right, band)
+	var depth: float = view.Bed.flow_depth(y, left, right, band)
 	var speed: float = view.current_speed * DISCHARGE[view.discharge_index]
 	var p := Vector2(s, y)
 	var squeezed := squeeze(view, p, left, right)
 	# En un paso angosto corre parejo de lado a lado: no queda bajo donde frenarse.
 	var share := lerpf(lerpf(0.65, 1.0, depth / float(view.Bed.DEPTH[-1])), 1.0, smoothstep(1.0, 1.35, squeezed))
 	var flow := direction * speed * share * squeezed
-	if bends:
-		flow = bends.velocity(view, p, flow, speed)
+	flow *= 1.0 - POOL * pow(view.thread.lean(s), 2.0) * (1.0 - smoothstep(1.0, 1.2, squeezed)) # En un paso angosto no hay pozo.
+	if shelters:
+		flow = shelters.velocity(view, p, flow, speed)
 	struck = Vector2.ZERO
 	arriving = flow
 	rush = flow.length() / speed
@@ -175,19 +169,23 @@ func velocity(view, s: float, y: float) -> Vector2:
 		struck.y = maxf(struck.y, jet * 0.8)
 	for hole in holes:
 		flow = hole.bend(p, flow, direction, speed)
-	var shelter := bay_cover(p)
+	var cove: Vector2 = shelters.bay(p) if shelters else Vector2.ZERO
+	var shelter := cove.x
+	var back := cove.y # En una bahía que se abre de a poco el agua queda quieta.
 	var upstream: Vector2 = -view.base_velocity(s, y).normalized()
 	for rock in around:
 		var cover: float = rock.shelter(p)
 		if cover <= 0.0:
 			continue
-		shelter = maxf(shelter, cover)
+		if cover > shelter:
+			shelter = cover
+			back = 1.0
 		# La eddyline funciona como cerca: la corriente resbala a lo largo de ella
 		# y no mete en el reparo lo que flota. Remando sí se cruza.
 		var inward := upstream.orthogonal() * signf(rock.wake_point(rock.progress(s), 0).y - y)
 		flow -= inward * maxf(0.0, flow.dot(inward)) * EDDY_FENCE * smoothstep(0.0, 0.35, cover)
 	if shelter > 0:
-		flow = flow.lerp(upstream * speed * view.eddy_return_ratio, shelter)
+		flow = flow.lerp(upstream * speed * view.eddy_return_ratio * back, shelter)
 	var clearance := minf(y - left, right - y)
 	if clearance >= SHORE_BLEND:
 		return flow

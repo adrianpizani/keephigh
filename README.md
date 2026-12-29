@@ -10,9 +10,9 @@ Las mismas marcas se juntan en el borde de cada eddy y de cada estela de roca: e
 
 Desde el inicio hay una S antes de la bahía chica. Probá una pasada a la deriva y otra cortando la segunda curva con la remada: sin gobierno podés quedar en un reparo. Tras la S, la bahía queda **arriba a la derecha en pantalla (margen izquierda mirando río abajo)**. Para probar su eddy, entrá remando más allá de la línea de marcas y soltá **↑**. Respecto de la orilla deberías derivar lentamente río arriba. Al remar de vuelta al centro recuperás la corriente principal.
 
-Después de la bahía hay dos recodos amplios: el primero gira 80° hacia la izquierda mirando río abajo y el segundo, hacia la derecha. Cada uno tiene una recta antes de enderezarse. La cámara conserva la misma orientación en ambos, para comparar cómo se ve cada orilla.
+Después de la bahía hay cuatro curvas. Las dos primeras son cerradas (80°) y las dos últimas, abiertas (50°). En todas la corriente sigue derecho, choca con la margen de afuera y va pegada a ella; al salir vuelve de a poco al medio. La cámara conserva la misma orientación.
 
-Entrá en el agua calma del interior del primer giro y soltá **↑**: el retorno puede enganchar el kayak, y podés salir remando al canal. En el interior del segundo giro, lejos de las estelas de roca, el agua apenas baja pero no da la vuelta. Los bajos de las curvas de salida no tienen ese reparo.
+Entrá en el agua calma del interior de la primera curva y soltá **↑**: el retorno puede enganchar el kayak, y podés salir remando al canal. En el interior de la tercera, lejos de las estelas de roca, el agua apenas baja pero no da la vuelta.
 
 ### Prueba: reparo detrás de las rocas
 
@@ -22,7 +22,7 @@ El borde de cada estela que mira a la costa sigue el contorno de esa margen. Pro
 
 ### Prueba: almohada y slide
 
-**G** recorre ocho largadas: el tren de olas, la gran roca de costa, la costa rocosa, una roca bien sumergida, una apenas tapada, el escalón con muchas rocas, la cara ancha y la diagonal. En estas dos últimas: de frente, el agua rebota contra la cara ancha: frena al bote y lo abre hacia el lado más cercano. En la diagonal resbala y lo lleva por el costado, más rápido: ahí se ve el slide, agua lisa y transparente montada sobre la roca. Las demás rocas tienen formas distintas (anchas, diagonales, en cuña, redondas y largas): cada una frena, desvía o acompaña según la cara que recibe el agua.
+**G** recorre once largadas: tres rocas de costa de las que salen otras más chicas, el tren de olas, la gran roca de costa, la costa rocosa, una roca bien sumergida, una apenas tapada, el escalón con muchas rocas, la cara ancha y la diagonal. En estas dos últimas: de frente, el agua rebota contra la cara ancha: frena al bote y lo abre hacia el lado más cercano. En la diagonal resbala y lo lleva por el costado, más rápido: ahí se ve el slide, agua lisa y transparente montada sobre la roca. Las demás rocas tienen formas distintas (anchas, diagonales, en cuña, redondas y largas): cada una frena, desvía o acompaña según la cara que recibe el agua.
 
 ### Prueba: desnivel
 

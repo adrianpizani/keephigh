@@ -100,7 +100,7 @@ func advance(view, delta: float) -> void:
 	var near := [0]
 	if focus < SIGHT:
 		near.append(-1)
-	if focus > view.REACH_LENGTH - SIGHT:
+	if focus > view.reach_length - SIGHT:
 		near.append(1)
 	if near != near_reaches:
 		near_reaches = near
@@ -179,22 +179,22 @@ func build_skin(view, field) -> ArrayMesh:
 	var foam := PackedFloat32Array() # Almohada, slide, fuerza de la corriente y si es la franja de una roca.
 	var indices := PackedInt32Array()
 	var sections := []
-	var count := ceili(view.REACH_LENGTH / STEP)
+	var count := ceili(view.reach_length / STEP)
 	for i in count + 1:
-		sections.append(view.REACH_LENGTH * i / count)
+		sections.append(view.reach_length * i / count)
 	sections.append_array(view.slope.breaks())
 	sections.sort()
 	var ratio := discharge(view)
 	for i in sections.size():
 		var s: float = sections[i]
-		var at := minf(s, view.REACH_LENGTH - 0.01)
+		var at := minf(s, view.reach_length - 0.01)
 		var left: float = view.bank_y_at(at, view.FAR_EDGE)
 		var right: float = view.bank_y_at(at, view.NEAR_EDGE)
 		for row in ROWS:
 			var y := lerpf(left, right, row / float(ROWS - 1))
 			# La malla sigue la forma de cada escalón.
 			s = view.slope.warp(sections[i], y)
-			at = minf(s, view.REACH_LENGTH - 0.01)
+			at = minf(s, view.reach_length - 0.01)
 			var froth: float = view.slope.froth(s, y)
 			var p: Vector2 = view.river_point(s, y)
 			var flow: Vector2 = field.velocity(view, at, y)
@@ -374,8 +374,9 @@ func eddyline(view, field, p: Vector2) -> Vector4:
 		found.append(rock.eddyline(p))
 	for eddy in field.eddies:
 		found.append(eddy.eddyline(p))
-	if field.bay.is_valid():
-		found.append(view.bay_line(p))
+	if field.shelters:
+		for bay in field.shelters.bays:
+			found.append(bay.eddyline(p))
 	for line in found:
 		if not line.is_empty() and line.strength > 0.0 and absf(line.distance) < absf(best.distance):
 			best = line
@@ -389,7 +390,7 @@ func eddyline(view, field, p: Vector2) -> Vector4:
 func draw_reaches(on: Node2D, mesh: ArrayMesh, seen := 1.0) -> void:
 	var view = get_parent()
 	for reach: int in [-1, 0, 1] if Engine.is_editor_hint() else near_reaches:
-		var origin: Vector2 = reach * view.river_point(view.REACH_LENGTH, 0)
+		var origin: Vector2 = reach * view.river_point(view.reach_length, 0)
 		on.draw_mesh(mesh, null, Transform2D(0.0, view.iso(origin, 0)), Color(1, 1, 1, seen))
 
 
