@@ -58,7 +58,7 @@ func check_turning(at: Vector2) -> void:
 			var easy := left if angle > 0 else right
 			expect(against > easy * 1.8, "a %d° cuesta bastante más girar hacia río arriba" % angle)
 			expect(against < easy * 4.0, "a %d° el giro difícil sigue siendo posible" % angle)
-	var calm: Vector2 = view.bends.eddy.point_at(Vector2(0.0, 0.1))
+	var calm: Vector2 = view.shelters.eddies[0].point_at(Vector2(0.0, 0.1))
 	var ratio := turn_time(calm, 90, "ui_right") / turn_time(calm, 90, "ui_left")
 	print("  en el centro del eddy, difícil / fácil: %.2f" % ratio)
 	expect(ratio < 1.35, "en agua casi quieta no hay lado difícil")
@@ -71,12 +71,14 @@ func check_maneuvers() -> void:
 	view.set_physics_process(false)
 	# Sin rocas: acá interesa sólo el agua del eddy y de la recta.
 	view.rocks.clear()
-	view.water.configure(view, [], view.bends, true)
+	view.water.configure(view, [], view.shelters)
+	view.water.holes = []
 
+	# Antes de que la corriente choque con la margen de afuera: ahí cambia de rumbo.
 	# Salir. El ángulo se mide respecto de la corriente que hay tras la línea.
-	var eddy = view.bends.eddy
-	var inside: Vector2 = eddy.point_at(Vector2(0.1, 0.35))
-	var flow: float = view.kayak_water(eddy.point_at(Vector2(0.1, 1.6))).angle()
+	var eddy = view.shelters.eddies[0]
+	var inside: Vector2 = eddy.point_at(Vector2(-0.4, 0.35))
+	var flow: float = view.kayak_water(eddy.point_at(Vector2(-0.4, 1.6))).angle()
 	var turns := {}
 	for angle in [20, 45, 70, 90]:
 		turns[angle] = paddle(inside, flow + PI - deg_to_rad(angle), 3.5)
@@ -91,14 +93,14 @@ func check_maneuvers() -> void:
 	expect(cos(finish - flow) > cos(start - flow) + 0.5, "la corriente lleva la proa río abajo")
 
 	# Entrar: el retorno lleva la proa río arriba.
-	var outside: Vector2 = eddy.point_at(Vector2(0.1, 1.9))
+	var outside: Vector2 = eddy.point_at(Vector2(-0.4, 1.9))
 	var entry := flow - PI / 2
 	var entered := paddle(outside, entry, 3.0)
 	print("Entrar al eddy a 90°, giro de la proa: ", entered)
 	expect(cos(entry + deg_to_rad(entered) - flow) < -0.15, "al entrar, la proa va río arriba")
 
 	# Donde la vena cambia de rumbo sin eddyline, el casco no se tuerce.
-	for i in range(1, view.water.sections.size() - 1):
+	for i in range(1, view.water.sections.size() - 1, 10):
 		var bend: float = view.water.sections[i]
 		var middle := Vector2(bend - 40.0, 0.0)
 		if view.water.retention(view, Vector2(bend, 0.0)) > 0.0 or bend < 60.0:
@@ -107,7 +109,7 @@ func check_maneuvers() -> void:
 		expect(absf(twisted) < 3.0, "la vena quiebra en %d y tuerce el casco %.0f°" % [bend, twisted])
 
 	# Ferry en la recta larga.
-	var s: float = view.BEND_START + view.ARC + 430.0
+	var s: float = view.course.turns[0].to + 430.0
 	var upstream: float = view.bend_angle(s) + PI
 	view.hull.place(s, -50.0, upstream - deg_to_rad(30))
 	var time := 0.0

@@ -12,6 +12,8 @@ var turn_rate := 0.0
 # Giro que impone el agua, aparte del que pide el jugador.
 var water_spin := 0.0
 var water_turned := 0.0 # Lo que ya giró en este cruce.
+var foam_hold := 0.0 # Cuánto lo frena la espuma de una ola.
+var slide := Vector2.ZERO # Velocidad que le dan las olas, aparte del agua y de la remada.
 # Pose visual de las piezas. El dibujo las lee; más adelante el movimiento las escribe.
 var torso_yaw := 0.0
 var torso_lean := 0.0
@@ -47,6 +49,17 @@ const SHEAR_TIME := 0.18
 const BOW := 36.0
 const STERN := 32.0
 const TIP_RADIUS := 11.0
+# Franja antes del límite de la costa donde el casco pierde el avance hacia ella.
+const SHORE_BRAKE := 14.0
+# Las olas: cuánto tira la gravedad cuesta abajo y en cuánto tiempo el agua se come esa
+# velocidad. 245 sería el peso entero, y a esta corriente ninguna ola se pasaría.
+const WAVE_PULL := 130.0
+const WAVE_TIME := 0.9
+const HALF_BEAM := 11.0
+const FOAM_GRIP := 1.25 # Cuánta corriente le saca la rompiente: arriba de 1, lo empuja apenas río arriba.
+const FOAM_PADDLE := 0.7 # Cuánta remada.
+const FOAM_TIME := Vector2(0.1, 0.5) # Entra de golpe y se recupera de a poco.
+const SHORE_TOUCH := 0.2 # Parte del avance que conserva, para llegar a tocarla.
 
 
 func position(view) -> Vector2:
@@ -63,6 +76,8 @@ func place(along: float, across: float, angle: float) -> void:
 	turn_rate = 0.0
 	water_spin = 0.0
 	water_turned = 0.0
+	foam_hold = 0.0
+	slide = Vector2.ZERO
 	stroke_phase = 0.0
 	stroke_blend = 0.0
 	stroke_side = 1.0
@@ -188,7 +203,7 @@ func river_near(view, world: Vector2) -> Vector2:
 
 func place_world(view, world: Vector2) -> void:
 	var river: Vector2 = river_near(view, world)
-	downstream = fposmod(river.x, view.REACH_LENGTH)
+	downstream = fposmod(river.x, view.reach_length)
 	cross_stream = river.y
 
 
@@ -196,7 +211,7 @@ func rock_hold(view, world: Vector2) -> float:
 	var hold := 0.0
 	for rock in view.rocks:
 		var center: Vector2 = view.river_point(rock.at.x, rock.at.y)
-		var gap: float = world.distance_to(center) - float(rock.radius) - TIP_RADIUS
+		var gap: float = float(rock.contact(world - center)[0]) - TIP_RADIUS
 		hold = maxf(hold, 1.0 - smoothstep(0.0, 5.0, gap))
 	return hold
 
@@ -306,17 +321,64 @@ func drive(view, delta: float, paddling: bool) -> void:
 	paddle_velocity = paddle_velocity.move_toward(target, (accel if paddling else 85.0) * delta)
 
 
+# La espuma de una ola que rompe rueda río arriba y tiene poca agua: el casco pierde lo
+# que lo lleva y la pala agarra menos. Cuenta cuánto casco hay adentro, de proa a popa.
+func foam_brake(view, delta: float) -> float:
+	var inside := 0.0
+	for along: float in [BOW, BOW * 0.5, 0.0, -STERN * 0.5, -STERN]:
+		var at := river_near(view, end_world(view, along))
+		inside += view.slope.foam(fposmod(at.x, view.reach_length), at.y) / 5.0
+	var target := minf(1.0, inside * 3.0)
+	foam_hold = lerpf(foam_hold, target, 1.0 - exp(-delta / (FOAM_TIME.x if target > foam_hold else FOAM_TIME.y)))
+	return foam_hold
+
+
+# Subir una ola cuesta y bajarla acelera. Tira hacia donde baja el agua bajo el casco: a
+# lo largo cuenta la diferencia entre proa y popa; de costado, entre un lado y el otro.
+func ride_waves(view, delta: float) -> void:
+	var ahead := Vector2.from_angle(heading)
+	var beside := ahead.orthogonal()
+	var climb := (wave_at(view, ahead * BOW) - wave_at(view, -ahead * STERN)) / (BOW + STERN)
+	var tilt := (wave_at(view, beside * HALF_BEAM) - wave_at(view, -beside * HALF_BEAM)) / (HALF_BEAM * 2.0)
+	slide -= (ahead * climb + beside * tilt) * WAVE_PULL * delta
+	slide *= exp(-delta / WAVE_TIME)
+
+
+func wave_at(view, offset: Vector2) -> float:
+	var at := river_near(view, position(view) + offset)
+	return view.slope.wave(fposmod(at.x, view.reach_length), at.y)
+
+
 func drift(view, delta: float) -> void:
-	var next: Vector2 = view.water.step(view, Vector2(downstream, cross_stream), delta, paddle_velocity)
-	downstream = fposmod(next.x, view.REACH_LENGTH)
+	ride_waves(view, delta)
+	var here := Vector2(downstream, cross_stream)
+	var held := foam_brake(view, delta)
+	var water: Vector2 = view.water.velocity(view, here.x, here.y)
+	var next: Vector2 = view.water.step(view, here, delta, paddle_velocity * (1.0 - FOAM_PADDLE * held) + slide - water * FOAM_GRIP * held)
+	next.y += shore_brake(view, here, next)
+	downstream = fposmod(next.x, view.reach_length)
 	cross_stream = next.y
+
+
+# La costa frena de a poco sólo lo que acerca el casco a ella; alejarse o ir
+# paralelo no cuesta nada. keep_in_channel queda como último límite.
+func shore_brake(view, here: Vector2, next: Vector2) -> float:
+	var push := 0.0
+	for side: float in [-1.0, 1.0]:
+		var edge: Array = view.FAR_EDGE if side < 0.0 else view.NEAR_EDGE
+		var gap: float = side * (view.bank_y_at(here.x, edge) - here.y) - view.HULL_CLEARANCE
+		var next_gap: float = side * (view.bank_y_at(next.x, edge) - next.y) - view.HULL_CLEARANCE
+		var closing := gap - next_gap
+		if closing > 0.0 and gap < SHORE_BRAKE:
+			push -= side * closing * (1.0 - clampf(gap / SHORE_BRAKE, SHORE_TOUCH, 1.0))
+	return push
 
 
 func cross_wakes(view, last_pose: Vector3) -> void:
 	var drag := 0.0
 	for rock in view.rocks:
 		# Ninguna estela cruza la costura del tramo repetido.
-		if absf(downstream - last_pose.x) > view.REACH_LENGTH / 2:
+		if absf(downstream - last_pose.x) > view.reach_length / 2:
 			break
 		var crossing: float = rock.entry_drag(Vector2(last_pose.x, last_pose.y), Vector2(downstream, cross_stream))
 		if absf(crossing) > absf(drag):
@@ -330,6 +392,7 @@ func keep_in_channel(view) -> void:
 		view.bank_y(view.NEAR_EDGE) - view.HULL_CLEARANCE)
 	if not is_equal_approx(lateral, cross_stream):
 		paddle_velocity = paddle_velocity.slide(Vector2.from_angle(view.bend_angle(downstream) + PI / 2))
+		slide = slide.slide(Vector2.from_angle(view.bend_angle(downstream) + PI / 2))
 
 
 func resolve_rocks(view, last_pose: Vector3) -> void:
@@ -340,19 +403,15 @@ func resolve_rocks(view, last_pose: Vector3) -> void:
 		if correction.is_zero_approx():
 			continue
 		var corrected := position(view) + correction
-		if downstream < view.BEND_START:
-			downstream = corrected.x
-			cross_stream = corrected.y - view.channel_y(downstream)
-		else:
-			# Buscar la sección del cauce cuya normal pasa por el punto corregido.
-			for iteration in 8:
-				var tangent := Vector2.from_angle(view.bend_angle(downstream))
-				var residual: Vector2 = corrected - view.river_point(downstream, 0)
-				cross_stream = residual.dot(Vector2(-tangent.y, tangent.x))
-				var advance_along := residual.dot(tangent)
-				if absf(advance_along) < 0.0002:
-					break
-				downstream += advance_along
+		# La sección del cauce cuya normal pasa por el punto corregido.
+		for iteration in 8:
+			var tangent := Vector2.from_angle(view.bend_angle(downstream))
+			var residual: Vector2 = corrected - view.river_point(downstream, 0)
+			cross_stream = residual.dot(Vector2(-tangent.y, tangent.x))
+			var advance_along := residual.dot(tangent)
+			if absf(advance_along) < 0.0002:
+				break
+			downstream += advance_along
 		var bounded: float = clampf(cross_stream, view.bank_y(view.FAR_EDGE) + view.HULL_CLEARANCE,
 			view.bank_y(view.NEAR_EDGE) - view.HULL_CLEARANCE)
 		if not is_equal_approx(bounded, cross_stream):
@@ -368,6 +427,7 @@ func resolve_rocks(view, last_pose: Vector3) -> void:
 					view.bank_y(view.NEAR_EDGE) - view.HULL_CLEARANCE)
 		var normal := correction.normalized()
 		paddle_velocity -= normal * minf(0, paddle_velocity.dot(normal))
+		slide -= normal * minf(0, slide.dot(normal))
 		# Si dos caras no dejan pasar el casco, no empujar a través de la primera.
 		for other in view.rocks:
 			if other == rock or absf(other.at.x - downstream) > (other.radius + 45) * 1.6:

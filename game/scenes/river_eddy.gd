@@ -55,9 +55,15 @@ func velocity(view, p: Vector2, incoming: Vector2, speed: float) -> Vector2:
 	return (along * local.x + across * local.y).lerp(incoming, smoothstep(0.95, 1.45, r))
 
 
-func draw(view, origin := Vector2.ZERO) -> void:
-	var ring := PackedVector2Array()
-	for i in 64:
-		var p := point_at(Vector2.from_angle(TAU * i / 64.0))
-		ring.append(view.iso(origin + view.river_point(p.x, p.y), 0))
-	view.draw_colored_polygon(ring, Color(0.66, 0.84, 0.8, 0.18))
+# Borde del lado del canal, para dibujarlo; contra la costa no hay línea.
+func eddyline(p: Vector2) -> Dictionary:
+	var u := coordinates(p)
+	var r := u.length()
+	if r > 2.0:
+		return {}
+	var side := spin * u.y
+	return {
+		"distance": (r - 1.15) * axes.y,
+		"strength": smoothstep(0.1, 0.6, side),
+		"along": (Vector2(side, -spin * u.x) * axes).normalized(),
+	}

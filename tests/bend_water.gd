@@ -10,12 +10,10 @@ func check_bends() -> void:
 	root.add_child(lab)
 	var view = lab.get_node("RiverView")
 	view.set_physics_process(false)
-	var probe = view.Probe.new()
-	probe.release(view)
-	var eddy = view.bends.eddy
+	var eddy = view.shelters.eddies[0]
 	var dt := 1.0 / 30
 	# Entrar a la curva desde aguas arriba, no colocar el bote en el eddy.
-	view.downstream = view.BEND_START - 75
+	view.downstream = view.course.turns[0].from - 75
 	view.cross_stream = view.bank_y(view.FAR_EDGE) + 92
 	var start := Vector2(view.downstream, view.cross_stream)
 	var ok: bool = not eddy.contains(start)
@@ -33,8 +31,9 @@ func check_bends() -> void:
 	ok = ok and residence > 50
 	# La entrada a la deriva ya no depende de que el casco siga de frente y roce una roca.
 	# En la franja que remonta, el casco sin remar sigue retrocediendo.
-	view.downstream = 2238.7
-	view.cross_stream = -87.6
+	# Lejos de la roca de s = 2306, que desvía el agua lenta que tiene cerca.
+	view.downstream = 2180.0
+	view.cross_stream = view.bank_y(view.FAR_EDGE) + 64.0
 	view.heading = PI / 2
 	view.paddle_velocity = Vector2.ZERO
 	var held := 0.0
@@ -56,18 +55,17 @@ func check_bends() -> void:
 	ok = ok and view.flow_at(view.downstream, view.cross_stream) > view.current_speed * 0.7
 
 	# Sobre el segundo bajo, lejos del límite de casco: mucho más lento
-	# pero hacia abajo. En el canal y en un bajo no elegido sigue corriendo.
-	var s: float = view.RIGHT_START + 0.5 * view.ARC
+	# pero hacia abajo, porque la curva es abierta. Contra la margen de afuera corre.
+	var s: float = view.course.turns[2].from + 0.5 * view.course.turns[2].length
 	var quiet := Vector2(s, view.bank_y_at(s, view.NEAR_EDGE) - 60)
-	var exposed_s: float = view.RIGHT_START + view.ARC + view.EXIT_RUN + 0.55 * view.ARC
-	var exposed := Vector2(exposed_s, view.bank_y_at(exposed_s, view.FAR_EDGE) + 60)
-	ok = ok and view.Bed.depth_at(view, quiet.x, quiet.y) == view.Bed.depth_at(view, exposed.x, exposed.y)
-	for kayak: bool in [true, false]:
-		var v: Vector2 = view.kayak_water(quiet) if kayak else probe.field.velocity(view, quiet.x, quiet.y)
-		var main: Vector2 = view.kayak_water(Vector2(s, 0)) if kayak else probe.field.velocity(view, s, 0)
-		var open: Vector2 = view.kayak_water(exposed) if kayak else probe.field.velocity(view, exposed.x, exposed.y)
-		ok = ok and v.dot(view.base_velocity(s, quiet.y)) > 0 and v.length() < main.length() * 0.10
-		ok = ok and open.length() > view.current_speed * 0.5
+	var exposed := Vector2(s, view.bank_y_at(s, view.FAR_EDGE) + 60)
+	ok = ok and view.Bed.depth_at(view, quiet.x, quiet.y) < view.Bed.depth_at(view, exposed.x, exposed.y)
+	var v: Vector2 = view.kayak_water(quiet)
+	ok = ok and v.dot(view.base_velocity(s, quiet.y)) > 0 and v.length() < view.kayak_water(Vector2(s, 0)).length() * 0.10
+	# El cauce solo: las rocas de esa orilla frenan el agua que tienen cerca.
+	var bare = view.Field.new()
+	bare.configure(view, [], view.shelters)
+	ok = ok and bare.velocity(view, exposed.x, exposed.y).length() > view.current_speed * 0.5
 	print("Segundo bajo a ×1: %.2f unidades/s" % view.kayak_water(quiet).length())
 	view.downstream = quiet.x
 	view.cross_stream = quiet.y
@@ -75,7 +73,7 @@ func check_bends() -> void:
 	var passive := quiet
 	for tick in 300:
 		view._physics_process(dt)
-		passive = probe.field.drift(view, passive, dt)
+		passive = view.water.drift(view, passive, dt)
 	ok = ok and view.downstream > s and passive.x > s
 	ok = ok and passive.distance_to(Vector2(view.downstream, view.cross_stream)) < 1.0
 	if not ok:
