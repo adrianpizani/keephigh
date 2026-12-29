@@ -50,6 +50,7 @@ Godot se instala una vez en la computadora. Git guarda el proyecto y sus recurso
 
 - [Visión del juego](docs/01-first-impressions.md)
 - [Plan del prototipo e hitos](docs/02-prototype-plan.md)
+- [Hacia la beta: orden de trabajo, rendimiento y lo que queda para después](docs/07-roadmap.md)
 - [Metodología de trabajo](docs/03-methods.md)
 - [Modelo del río](docs/04-river-model.md).
 - [Personaje y kayak: instancias, animaciones y pauta para sumarlas](docs/06-character.md). Desde el laboratorio, **E** abre el estudio del kayak. **Z** cambia el zoom, **X** baja el ritmo, **G** gira el conjunto, **N** fija cada instancia para revisarla, **R** reinicia y **E** vuelve al río.
