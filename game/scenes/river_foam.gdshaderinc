@@ -59,10 +59,19 @@ vec4 cushion() {
 			return vec4(0.0);
 		}
 	}
+	// Hasta acá no llega ni el bulto más alto ni una gota: se sabe sin leer el ruido.
+	float most = max(layer.x, 0.0) * (1.0 + 0.5 * surge);
+	if (layer.y > most * 0.9 + lumps * 0.45 * sqrt(most * 12.0) + 7.0) {
+		return vec4(0.0);
+	}
 	float a = fract(flow_time * pace / CYCLE);
 	float b = fract(a + 0.5);
 	float wa = 1.0 - abs(a * 2.0 - 1.0);
 	float tall = bulk(layer.x, ground, a, b, wa);
+	// El borde deshecho sube menos que las gotas, y ninguna pasa de acá.
+	if (layer.y - tall >= 7.0) {
+		return vec4(0.0);
+	}
 	// Donde la espuma es baja se abre en burbujas; más afuera quedan sueltas.
 	float bits = 0.6 * grain(ground, 34.0, a, b, wa) + 0.6 * grain(ground, 17.0, a, b, wa);
 	float ragged = tall + fray * bits * (1.0 - smoothstep(3.0, 9.0, tall)) - 5.0 * rim;

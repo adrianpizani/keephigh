@@ -1,7 +1,22 @@
 extends RefCounted
 
 # Estado y reglas de un casco alargado. El mapa aporta agua, orillas y rocas;
-# el dibujo sólo lee la pose.
+# el dibujo sólo lee la pose. Quien lo maneja deja lo que pide en `orders`.
+const Orders := preload("res://scenes/craft_orders.gd")
+var orders := Orders.new()
+const Capsize := preload("res://scenes/craft_capsize.gd")
+var capsize := Capsize.new()
+var capsize_phase: float:
+	get:
+		return capsize.phase
+const Balance := preload("res://scenes/craft_balance.gd")
+var balance := Balance.new()
+const Swimmer := preload("res://scenes/craft_swimmer.gd")
+var swimmer := Swimmer.new()
+const SWIM_GAP := 23.0 # A qué distancia del bote aparece al salir.
+var touching := false # Contra una roca, en este paso.
+var water_now := Vector2.ZERO # La corriente que lo llevó en este paso.
+var water_arriving := Vector2.ZERO # Y la que venía, antes de que una roca la desviara.
 var downstream := 0.0
 var cross_stream := 0.0
 var heading := 0.0
@@ -13,7 +28,10 @@ var turn_rate := 0.0
 var water_spin := 0.0
 var water_turned := 0.0 # Lo que ya giró en este cruce.
 var foam_hold := 0.0 # Cuánto lo frena la espuma de una ola.
+var cushion := Vector2.ZERO # Almohada bajo el casco: hacia dónde rebota y cuánta, de 0 a 1.
 var slide := Vector2.ZERO # Velocidad que le dan las olas, aparte del agua y de la remada.
+# Canteo: cuánto se inclina el casco, de -1 (izquierda) a 1 (derecha). Lo que ayuda está en `craft_balance.gd`.
+var edge := 0.0
 # Pose visual de las piezas. El dibujo las lee; más adelante el movimiento las escribe.
 var torso_yaw := 0.0
 var torso_lean := 0.0
@@ -26,8 +44,14 @@ var stroke_blend := 0.0
 var stroke_side := 1.0
 # Situación del personaje. craft_animations.gd dice qué se ve en cada una.
 var instance := &"deriva"
+const EDGE_ANGLE := deg_to_rad(25.0) # Inclinación con el canteo a fondo.
+const EDGE_TIME := 0.16 # Segundos que tarda en acomodarse.
 const SETTLE_HOLD := 0.8
 const TURN_ACCEL := 5.2
+# Cuánto gira según el canto: sin cantear, hacia adentro del giro y hacia afuera.
+const TURN_FLAT := 0.88
+const TURN_CARVED := 1.2
+const TURN_CROSSED := 0.7
 const TURN_COAST := 2.6
 const TURN_SETTLED := 0.04
 # Con la corriente de costado: cuánto pierde el giro hacia río arriba y cuánto
@@ -53,9 +77,12 @@ const TIP_RADIUS := 11.0
 const SHORE_BRAKE := 14.0
 # Las olas: cuánto tira la gravedad cuesta abajo y en cuánto tiempo el agua se come esa
 # velocidad. 245 sería el peso entero, y a esta corriente ninguna ola se pasaría.
-const WAVE_PULL := 130.0
+const WAVE_PULL := 165.0
 const WAVE_TIME := 0.9
 const HALF_BEAM := 11.0
+# La almohada: con qué parte de la corriente empuja para atrás a un casco que la toma entera.
+const CUSHION_PUSH := 1.0
+const CUSHION_TIME := 0.15
 const FOAM_GRIP := 1.25 # Cuánta corriente le saca la rompiente: arriba de 1, lo empuja apenas río arriba.
 const FOAM_PADDLE := 0.7 # Cuánta remada.
 const FOAM_TIME := Vector2(0.1, 0.5) # Entra de golpe y se recupera de a poco.
@@ -64,6 +91,11 @@ const SHORE_TOUCH := 0.2 # Parte del avance que conserva, para llegar a tocarla.
 
 func position(view) -> Vector2:
 	return view.river_point(downstream, cross_stream)
+
+
+# Hacia la derecha del bote. `orthogonal()` da la izquierda: la y crece hacia abajo.
+func starboard() -> Vector2:
+	return Vector2.DOWN.rotated(heading)
 
 
 func place(along: float, across: float, angle: float) -> void:
@@ -78,6 +110,11 @@ func place(along: float, across: float, angle: float) -> void:
 	water_turned = 0.0
 	foam_hold = 0.0
 	slide = Vector2.ZERO
+	edge = 0.0
+	capsize.start(&"")
+	swimmer.active = false
+	balance.settle()
+	balance.haven = Vector3(along, across, angle) # Si queda afuera, vuelve acá.
 	stroke_phase = 0.0
 	stroke_blend = 0.0
 	stroke_side = 1.0
@@ -88,11 +125,18 @@ func place(along: float, across: float, angle: float) -> void:
 
 func advance(view, delta: float) -> void:
 	var last_pose := Vector3(downstream, cross_stream, heading)
+	var start := position(view)
+	keep_upright(view, delta)
+	if swimmer.active:
+		swimmer.advance(view, self, delta)
+		if capsize.stage in [&"", &"reagrupando"]: # Al bote lo trae el compañero.
+			return
+	lose_balance(delta)
 	steer(view, delta)
-	var paddling := Input.is_action_pressed("ui_up")
-	var steering_held := Input.is_action_pressed("ui_left") or Input.is_action_pressed("ui_right")
+	lean(delta)
+	var paddling := orders.paddle and not bracing() # La pala está en el agua, apoyada.
 	# Tras corregir, el rumbo queda un instante; después la corriente alinea despacio.
-	if paddling or steering_held or absf(turn_rate) > TURN_SETTLED:
+	if paddling or steering() or absf(turn_rate) > TURN_SETTLED:
 		settle_hold = SETTLE_HOLD
 		shear_turn(view, delta)
 	elif settle_hold > 0.0:
@@ -110,6 +154,78 @@ func advance(view, delta: float) -> void:
 	cross_wakes(view, last_pose)
 	keep_in_channel(view)
 	resolve_rocks(view, last_pose)
+	if capsize.stage == &"":
+		heading = wrapf(heading + balance.hole_turn(view, self, delta), -PI, PI)
+		balance.advance(view, self, water_arriving if touching else water_now, own_motion(view, start, delta), delta)
+	else:
+		balance.fresh = true
+
+
+# A qué velocidad se movió sin contar lo que hacen la remada y las olas.
+func own_motion(view, start: Vector2, delta: float) -> Vector2:
+	var moved := (position(view) - start) / delta
+	if moved.length() > 1000.0: # Pasó de una vuelta del río a la siguiente.
+		return water_now
+	return moved - paddle_velocity * (1.0 - FOAM_PADDLE * foam_hold) - slide
+
+
+# Del desequilibrio al vuelco, y de ahí al roll o al agua.
+func keep_upright(view, delta: float) -> void:
+	match capsize.stage:
+		&"":
+			if absf(balance.tilt) >= 1.0:
+				tip_over(signf(balance.tilt))
+			else:
+				capsize.sway(balance.tilt, deg_to_rad(balance.HEEL))
+		&"volcado":
+			var next := balance.under(view, self, delta)
+			if next:
+				capsize.start(next)
+		&"roll", &"saliendo":
+			# Lo que sigue lo decide el tiempo de la animación (`STAGES`).
+			if capsize.time + delta >= capsize.STAGES[capsize.stage][0]:
+				if capsize.stage == &"roll":
+					balance.settle()
+				else:
+					capsize.start(&"nadando")
+					swimmer.leave(view, self, SWIM_GAP)
+
+
+func tip_over(side: float) -> void:
+	balance.attempts = balance.ATTEMPTS
+	balance.swing = 0.0
+	capsize.fall(side)
+
+
+# Si el casco entra en un lugar sin tocar ninguna roca.
+func fits(view, along: float, across: float, angle: float) -> bool:
+	for rock in view.rocks:
+		if absf(along - rock.at.x) > (rock.radius + 45) * 1.6:
+			continue
+		if not rock.separation(view.river_point(rock.at.x, rock.at.y), view.river_point(along, across), angle).is_zero_approx():
+			return false
+	return true
+
+
+
+func lose_balance(delta: float) -> void:
+	capsize.advance(delta)
+	if capsize.stage != &"":
+		orders.clear()
+
+
+func lean(delta: float) -> void:
+	edge = lerpf(edge, clampf(orders.edge, -1.0, 1.0), 1.0 - exp(-delta / EDGE_TIME))
+
+
+# Apoyar es siempre hacia un lado: el que se está canteando.
+func bracing() -> bool:
+	return (orders.brace or orders.high_brace) and not is_zero_approx(orders.edge)
+
+
+# Con la pala apoyada no se gira: está sosteniendo el bote (Adrian).
+func steering() -> bool:
+	return orders.steering() and not bracing()
 
 
 # Llevar la proa hacia río arriba cuesta; dejarla caer río abajo, ayuda. El lado
@@ -129,14 +245,16 @@ func turn_difficulty(view, direction: float) -> float:
 
 # El giro no se detiene al soltar: sigue un poco, se pasa y cuesta enderezarlo.
 func steer(view, delta: float) -> void:
-	var steering := Input.get_axis("ui_left", "ui_right")
+	var steering := orders.turn() if steering() else 0.0
 	var difficulty: float = turn_difficulty(view, turn_rate if is_zero_approx(steering) else steering)
-	var max_rate: float = deg_to_rad(view.turn_degrees_per_second) / difficulty
+	var carving := edge * signf(steering)
+	var grip := lerpf(TURN_FLAT, TURN_CARVED if carving > 0.0 else TURN_CROSSED, absf(carving))
+	var max_rate: float = deg_to_rad(view.turn_degrees_per_second) * grip / difficulty
 	if is_zero_approx(steering):
 		# Al soltar, la corriente frena antes el giro que iba contra ella.
 		turn_rate = move_toward(turn_rate, 0.0, TURN_COAST * difficulty * delta)
 	else:
-		turn_rate = move_toward(turn_rate, steering * max_rate, (TURN_ACCEL / difficulty) * delta)
+		turn_rate = move_toward(turn_rate, steering * max_rate, (TURN_ACCEL * grip / difficulty) * delta)
 	heading = wrapf(heading + turn_rate * delta, -PI, PI)
 
 
@@ -271,11 +389,19 @@ func stroke_power(held: float) -> float:
 	return lerpf(1.0, CRUISE_POWER, smoothstep(PEAK_END, PEAK_END + 1.3, held))
 
 
-# Remar gana sobre girar. El barrido sigue mientras el casco conserva el giro.
+# Apoyar gana sobre remar, y remar sobre girar. El barrido sigue mientras el casco conserva el giro.
 func current_instance(paddling: bool) -> StringName:
+	if capsize.stage != &"":
+		return capsize.instance()
+	if bracing():
+		if orders.high_brace:
+			return &"apoyo_alto_derecha" if orders.edge > 0.0 else &"apoyo_alto_izquierda"
+		return &"apoyo_derecha" if orders.edge > 0.0 else &"apoyo_izquierda"
+	if absf(balance.tilt) > balance.WOBBLE:
+		return &"desequilibrio"
 	if paddling:
 		return &"remando"
-	var turning := Input.get_axis("ui_left", "ui_right")
+	var turning := orders.turn()
 	if is_zero_approx(turning) and absf(turn_rate) > TURN_SETTLED:
 		turning = turn_rate
 	if is_zero_approx(turning):
@@ -333,6 +459,18 @@ func foam_brake(view, delta: float) -> float:
 	return foam_hold
 
 
+# El agua amontonada contra una roca ancha se siente en todo el casco: de punta entra una
+# parte; de costado, entero.
+func feel_cushion(view, delta: float) -> void:
+	var felt := Vector2.ZERO
+	if view.water.pillow_near(downstream, BOW):
+		for along: float in [BOW, 0.0, -STERN]:
+			var at := river_near(view, end_world(view, along))
+			view.water.velocity(view, at.x, at.y)
+			felt += view.water.bounce
+	cushion = cushion.lerp(felt.limit_length(1.0), 1.0 - exp(-delta / CUSHION_TIME))
+
+
 # Subir una ola cuesta y bajarla acelera. Tira hacia donde baja el agua bajo el casco: a
 # lo largo cuenta la diferencia entre proa y popa; de costado, entre un lado y el otro.
 func ride_waves(view, delta: float) -> void:
@@ -351,10 +489,13 @@ func wave_at(view, offset: Vector2) -> float:
 
 func drift(view, delta: float) -> void:
 	ride_waves(view, delta)
+	feel_cushion(view, delta)
 	var here := Vector2(downstream, cross_stream)
 	var held := foam_brake(view, delta)
 	var water: Vector2 = view.water.velocity(view, here.x, here.y)
-	var next: Vector2 = view.water.step(view, here, delta, paddle_velocity * (1.0 - FOAM_PADDLE * held) + slide - water * FOAM_GRIP * held)
+	water_now = water
+	water_arriving = view.water.arriving
+	var next: Vector2 = view.water.step(view, here, delta, paddle_velocity * (1.0 - FOAM_PADDLE * held) + slide - water * FOAM_GRIP * held + cushion * view.current_speed * CUSHION_PUSH)
 	next.y += shore_brake(view, here, next)
 	downstream = fposmod(next.x, view.reach_length)
 	cross_stream = next.y
@@ -388,20 +529,22 @@ func cross_wakes(view, last_pose: Vector3) -> void:
 
 func keep_in_channel(view) -> void:
 	var lateral := cross_stream
-	cross_stream = clampf(lateral, view.bank_y(view.FAR_EDGE) + view.HULL_CLEARANCE,
-		view.bank_y(view.NEAR_EDGE) - view.HULL_CLEARANCE)
+	cross_stream = clampf(lateral, view.bank_y_at(downstream, view.FAR_EDGE) + view.HULL_CLEARANCE,
+		view.bank_y_at(downstream, view.NEAR_EDGE) - view.HULL_CLEARANCE)
 	if not is_equal_approx(lateral, cross_stream):
 		paddle_velocity = paddle_velocity.slide(Vector2.from_angle(view.bend_angle(downstream) + PI / 2))
 		slide = slide.slide(Vector2.from_angle(view.bend_angle(downstream) + PI / 2))
 
 
 func resolve_rocks(view, last_pose: Vector3) -> void:
+	touching = false
 	for rock in view.rocks:
 		if absf(downstream - rock.at.x) > (rock.radius + 45) * 1.6:
 			continue
 		var correction: Vector2 = rock.separation(view.river_point(rock.at.x, rock.at.y), position(view), heading)
 		if correction.is_zero_approx():
 			continue
+		touching = true
 		var corrected := position(view) + correction
 		# La sección del cauce cuya normal pasa por el punto corregido.
 		for iteration in 8:
@@ -412,8 +555,8 @@ func resolve_rocks(view, last_pose: Vector3) -> void:
 			if absf(advance_along) < 0.0002:
 				break
 			downstream += advance_along
-		var bounded: float = clampf(cross_stream, view.bank_y(view.FAR_EDGE) + view.HULL_CLEARANCE,
-			view.bank_y(view.NEAR_EDGE) - view.HULL_CLEARANCE)
+		var bounded: float = clampf(cross_stream, view.bank_y_at(downstream, view.FAR_EDGE) + view.HULL_CLEARANCE,
+			view.bank_y_at(downstream, view.NEAR_EDGE) - view.HULL_CLEARANCE)
 		if not is_equal_approx(bounded, cross_stream):
 			# Si roca y orilla cierran el paso, quedarse del lado de aproximación.
 			var side := -1.0 if downstream <= rock.at.x else 1.0
@@ -423,8 +566,8 @@ func resolve_rocks(view, last_pose: Vector3) -> void:
 				if rock.separation(center, position(view), heading).length() < 0.001:
 					break
 				downstream += side
-				bounded = clampf(cross_stream, view.bank_y(view.FAR_EDGE) + view.HULL_CLEARANCE,
-					view.bank_y(view.NEAR_EDGE) - view.HULL_CLEARANCE)
+				bounded = clampf(cross_stream, view.bank_y_at(downstream, view.FAR_EDGE) + view.HULL_CLEARANCE,
+					view.bank_y_at(downstream, view.NEAR_EDGE) - view.HULL_CLEARANCE)
 		var normal := correction.normalized()
 		paddle_velocity -= normal * minf(0, paddle_velocity.dot(normal))
 		slide -= normal * minf(0, slide.dot(normal))

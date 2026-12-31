@@ -251,17 +251,17 @@ func strike_reach() -> float:
 
 # La corriente llega a una cara. De frente rebota y se abre (almohada); pasados
 # los 45° resbala y se acelera (slide); si es suave, sólo se desvía. Devuelve el
-# agua resultante y cuánto hay de almohada y de slide, para dibujarlos.
+# agua resultante, cuánto hay de almohada y de slide, y hacia dónde rebota.
 func strike(offset: Vector2, flow: Vector2, main_speed: float) -> Array:
 	var speed := flow.length()
 	var found := surface_from(offset.rotated(-turn))
 	if found[0] < -3.0:
-		return [flow, 0.0, 0.0] # Adentro de la roca no hay agua que desviar.
+		return [flow, 0.0, 0.0, Vector2.ZERO] # Adentro de la roca no hay agua que desviar.
 	var near := 1.0 - smoothstep(0.0, strike_reach(), maxf(0.0, found[0]))
 	var out: Vector2 = (found[1] as Vector2).rotated(turn)
 	var into := -flow.dot(out)
 	if near <= 0.0 or into <= 0.0 or speed < 0.01:
-		return [flow, 0.0, 0.0]
+		return [flow, 0.0, 0.0, Vector2.ZERO]
 	var head := into / speed # 1 de frente, 0,7 a 45°, 0 paralelo a la cara.
 	var frontal := smoothstep(0.45, 0.95, head)
 	var power := smoothstep(0.6, 0.95, speed / main_speed)
@@ -274,7 +274,7 @@ func strike(offset: Vector2, flow: Vector2, main_speed: float) -> Array:
 	flow += out * into * near * (1.0 + PILLOW_BOUNCE * pillow)
 	flow += along * near * (into * lerpf(onward * 0.7, nearest_exit * (1.0 - PILLOW_HOLD * pillow), frontal) + onward * speed * SLIDE_BOOST * slide)
 	# Contra una punta o una diagonal casi no se junta espuma: aparece roca abajo.
-	return [flow, near * pillow * lerpf(0.25, 1.0, blunt), near * slide]
+	return [flow, near * pillow * lerpf(0.25, 1.0, blunt), near * slide, out]
 
 
 # La clava en una margen. Para el agua cuenta sólo lo que asoma de la orilla, que

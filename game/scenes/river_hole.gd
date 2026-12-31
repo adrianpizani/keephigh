@@ -8,7 +8,7 @@ extends RefCounted
 # Los chicos frenan; los grandes retienen, y se sale remando o por un costado.
 const SWELL := 5.0 # Lo que cae el agua detrás de una roca que casi asoma.
 const MUFFLE := 14.0 # Cuánta agua encima hace falta para que se note mucho menos.
-const GRIP := 1.5 # Cuánto frena: arriba de 1, los más fuertes hacen volver el agua.
+const GRIP := 2.2 # Cuánto frena: arriba de 1, los más fuertes hacen volver el agua.
 const SPILL := 0.16 # Cuánto escurre hacia los costados: por ahí suelta.
 const RUN := 7.0 # Largo de la caída fuera de un escalón.
 var rock
@@ -55,6 +55,12 @@ func hold(p: Vector2) -> float:
 		return 0.0
 	var from := lip(p.y)
 	return power * wide * smoothstep(from, from + run, p.x) * (1.0 - smoothstep(from + run + length * 0.45, from + run + length, p.x))
+
+
+# Cuánto lo sufre un casco: toda la fuerza del hueco desde donde el agua ya no lo deja
+# seguir, que es donde se queda trabado, y no recién en el fondo.
+func grab(p: Vector2) -> float:
+	return power * minf(1.0, hold(p) * GRIP)
 
 
 # La corriente frenada, que además escurre hacia el costado más cercano.

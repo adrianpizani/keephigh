@@ -30,7 +30,7 @@ Validar el **corazón del juego** antes de sumar logística, campaña o mapas gr
 | **Kayak** | Movimiento, inclinación, interacción con corriente y rocas |
 | **Rocks / obstáculos** | Rocas que desvían, pueden volcar |
 | **Roll** | 3 intentos por vuelco; combinación de teclas; margen de error por cansancio |
-| **Game over** | 3 rolls fallidos → nado → fin del tramo |
+| **Nado** | 3 rolls fallidos → nado a la costa → sigue desde ahí. Sin energía, vuelve al último remanso (30 dic 2026; antes era fin del tramo) |
 | **Cámara** | Isométrica fija o con seguimiento suave |
 | **Objetivo** | Llegar al final del tramo (put out del sandbox) |
 
@@ -164,7 +164,7 @@ Río inventado para el sandbox. Tramo corto: **2–4 minutos** de descenso.
    - Timing dentro de la ventana
    - Nivel de cansancio (acumulado por remadas fuertes / tiempo)
    - Zona del río (remolín = más difícil)
-5. **3 fallos** → animación de nado → game over del tramo.
+5. **3 fallos** → nado hasta la costa. Cómo quedó: [06-character.md](06-character.md#equilibrio-y-energía).
 
 ### Propuesta de simplicidad v0
 

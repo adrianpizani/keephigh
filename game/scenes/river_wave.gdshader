@@ -53,8 +53,8 @@ float streaks(vec2 at, vec2 stretch, float tile) {
 	return n / 7.0 - 0.5;
 }
 
-float running(vec2 shift, float stretch, float tile) {
-	float a = fract(flow_time / CYCLE + texture(noise, ground / 2400.0).r * 0.5);
+float running(float start, vec2 shift, float stretch, float tile) {
+	float a = fract(flow_time / CYCLE + start);
 	float b = fract(a + 0.5);
 	float wa = 1.0 - abs(a * 2.0 - 1.0);
 	float wb = 1.0 - wa;
@@ -64,7 +64,8 @@ float running(vec2 shift, float stretch, float tile) {
 }
 
 void fragment() {
-	float wrinkle = running(vec2(0.0), 0.05, 95.0);
+	float start = texture(noise, ground / 2400.0).r * 0.5;
+	float wrinkle = running(start, vec2(0.0), 0.05, 95.0);
 	// El borde no es una línea: se come de a manchas que corren con el agua.
 	float reach = clamp(body + (wrinkle * 0.9 + (texture(noise, ground / 260.0 + flow_time * 0.02).r - 0.5) * 0.5) * (1.0 - body), 0.0, 1.0);
 	float whole = smoothstep(0.02, 0.42, reach) * smoothstep(0.0, 0.08, body);
@@ -80,13 +81,21 @@ void fragment() {
 	float small = around * smoothstep(0.08, 0.45, abs(lit)) * 0.7;
 	float seen = max(whole, small);
 	// Estelas: hilos de espuma que se lleva el agua, cortados en tramos.
-	float thread = 1.0 - abs(running(vec2(61.0, 17.0), 0.12, 100.0)) * 9.0;
-	float patchy = running(vec2(210.0, 95.0), 0.03, 330.0) + 0.5;
-	float amount = wash * trails * smoothstep(0.35, 0.65, patchy + wash * 0.15);
-	float veil = smoothstep(0.9 - amount * 1.5, 1.4 - amount * 1.5, thread);
-	float line = smoothstep(1.0 - amount * 0.8, 1.08 - amount * 0.8, thread);
-	line *= smoothstep(-0.03, 0.05, running(vec2(320.0, 40.0), 0.03, 42.0));
-	float streak = max(veil * 0.22, line * mix(0.85, 0.5, worn)) * step(0.02, amount);
+	// Leen mucho ruido: cada paso se calcula sólo si el anterior dejó algo para ver.
+	float streak = 0.0;
+	if (wash * trails >= 0.02) {
+		float patchy = running(start, vec2(210.0, 95.0), 0.03, 330.0) + 0.5;
+		float amount = wash * trails * smoothstep(0.35, 0.65, patchy + wash * 0.15);
+		if (amount >= 0.02) {
+			float thread = 1.0 - abs(running(start, vec2(61.0, 17.0), 0.12, 100.0)) * 9.0;
+			float veil = smoothstep(0.9 - amount * 1.5, 1.4 - amount * 1.5, thread);
+			float line = smoothstep(1.0 - amount * 0.8, 1.08 - amount * 0.8, thread);
+			if (line > 0.0) {
+				line *= smoothstep(-0.03, 0.05, running(start, vec2(320.0, 40.0), 0.03, 42.0));
+			}
+			streak = max(veil * 0.22, line * mix(0.85, 0.5, worn));
+		}
+	}
 	float total = max(seen, streak);
 	// Sale blanca de la ola y se va mezclando con el agua.
 	vec3 froth = mix(white, light, 0.12 + 0.6 * smoothstep(0.05, 0.75, worn));

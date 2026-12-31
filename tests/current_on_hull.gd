@@ -69,6 +69,7 @@ func check_maneuvers() -> void:
 	root.add_child(lab)
 	view = lab.get_node("RiverView")
 	view.set_physics_process(false)
+	view.hull.balance.steady = true # Mide el agua, no el equilibrio.
 	# Sin rocas: acá interesa sólo el agua del eddy y de la recta.
 	view.rocks.clear()
 	view.water.configure(view, [], view.shelters)

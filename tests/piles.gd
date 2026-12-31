@@ -14,6 +14,7 @@ func check() -> void:
 	root.add_child(lab)
 	var view = lab.get_node("RiverView")
 	view.set_physics_process(false)
+	view.hull.balance.steady = true # Mide el agua, no el equilibrio.
 	var ok := true
 	var piles: Array = view.rocks.filter(func(rock): return not rock.stones.is_empty())
 	ok = ok and piles.size() == view.Map.PILES.size()

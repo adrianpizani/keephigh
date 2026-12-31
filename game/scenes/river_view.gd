@@ -62,8 +62,16 @@ const Hull := preload("res://scenes/river_hull.gd")
 var shore_stones: Array[Rock] = []
 var flush_rocks: Array[Rock] = [] # Tapadas por el agua: no se chocan.
 var hull := Hull.new()
+var driver = preload("res://scenes/craft_keyboard.gd").new() # Quien maneja: escribe `hull.orders`.
 const Model := preload("res://scenes/craft_model.gd")
 var model: Model
+var swimmer_model: Model # El kayakista, cuando está fuera del bote.
+const Meter := preload("res://scenes/craft_meter.gd")
+# A qué ritmo pasa todo: 1 es el real. A Adrian más lento le da tiempo a disfrutar la maniobra.
+const PACE := 0.75
+const FAR_VIEWS := [1.0, 0.8, 0.65] # Cuánto se aleja la cámara con Z.
+var camera_gap := Vector2.ZERO # Lo que le falta a la cámara para llegar a quien sigue.
+var followed := false # Si estaba siguiendo al nadador.
 var downstream: float:
 	get:
 		return hull.downstream
@@ -96,20 +104,33 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		show_navigation_title()
 	elif event.keycode == KEY_E:
 		get_viewport().set_input_as_handled()
+		Engine.time_scale = 1.0
 		get_tree().change_scene_to_file.call_deferred("res://scenes/craft_study.tscn")
 		return
 	elif event.keycode == KEY_G:
 		var run: Vector2 = TEST_RUNS[next_run]
 		next_run = (next_run + 1) % TEST_RUNS.size()
 		hull.place(run.x, run.y, bend_angle(run.x))
-		camera.position = iso(boat_position(), -slope.wave(fposmod(downstream, reach_length), cross_stream)) + look_ahead # Las olas suben y bajan al kayak, no a la cámara.
+		hull.balance.energy = 1.0
+		follow()
 	elif event.keycode == KEY_H:
 		# Antes de cada escalón, a favor de la corriente.
 		var s: float = LEDGES[next_step][0] - 100.0
 		next_step = (next_step + 1) % LEDGES.size()
 		var deep: Vector2 = Bed.deep_band(self, s, bank_y_at(s, FAR_EDGE), bank_y_at(s, NEAR_EDGE))
 		hull.place(s, (deep.x + deep.y) * 0.5, bend_angle(s))
-		camera.position = iso(boat_position(), -slope.wave(fposmod(downstream, reach_length), cross_stream)) + look_ahead # Las olas suben y bajan al kayak, no a la cámara.
+		hull.balance.energy = 1.0
+		follow()
+	# De prueba: qué tan lejos se mira y qué tan rápido pasa todo.
+	elif event.keycode == KEY_Z:
+		var next := FAR_VIEWS.find(snappedf(camera.zoom.x, 0.01)) + 1
+		camera.zoom = Vector2.ONE * FAR_VIEWS[next % FAR_VIEWS.size()]
+		follow()
+	elif event.keycode == KEY_T:
+		Engine.time_scale = PACE if Engine.time_scale == 1.0 else 1.0
+	elif event.keycode == KEY_V and hull.capsize.stage == &"":
+		hull.balance.cause = "la tecla V"
+		hull.tip_over(-hull.capsize.side) # De prueba: una vez para cada lado.
 	else:
 		return
 	get_viewport().set_input_as_handled()
@@ -173,7 +194,7 @@ func _ready() -> void:
 	far_land = build_land(-1.0)
 	near_land = build_land(1.0)
 	surface_layer = Surface.new()
-	surface_layer.bed = Bed.build(self)
+	surface_layer.bed = Surface.Pieces.cut(Bed.build(self))
 	add_child(surface_layer)
 	surface_layer.place_bases(self)
 	place_rocks_on_screen()
@@ -184,7 +205,7 @@ func _ready() -> void:
 	sheets.draw.connect(draw_sheets.bind(sheets, back_rocks))
 	front_sheets.draw.connect(draw_sheets.bind(front_sheets, front_rocks))
 	aprons.draw.connect(draw_aprons.bind(aprons, back_rocks))
-	craft.draw.connect(func(): if model: model.draw(self, hull, craft))
+	craft.draw.connect(draw_craft)
 	foreground.draw.connect(draw_foreground)
 	front_aprons.draw.connect(draw_aprons.bind(front_aprons, front_rocks))
 	# De abajo hacia arriba: rocas, almohada sobre su cara, kayak, la espuma que tapa el
@@ -196,6 +217,13 @@ func _ready() -> void:
 	if not Engine.is_editor_hint():
 		model = Model.new()
 		add_child(model)
+		swimmer_model = Model.new()
+		swimmer_model.part = Model.BODY
+		swimmer_model.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		add_child(swimmer_model)
+		var meter := Meter.new()
+		meter.view = self
+		$"../HUD".add_child(meter)
 		water = Field.new()
 		water.configure(self, rocks, shelters)
 		water.holes = slope.holes
@@ -204,6 +232,7 @@ func _ready() -> void:
 		for data: Array in WAVES:
 			slope.trains.append(Wave.placed(self, water, data))
 		surface_layer.refresh(self)
+		Engine.time_scale = PACE
 		show_navigation_title()
 
 
@@ -451,7 +480,7 @@ func clear_of_rocks(at: Vector2, margin: float) -> bool:
 
 
 func show_navigation_title() -> void:
-	$"../HUD/Title".text = "Keep High — Laboratorio del río · Q caudal ×%.2f · G rocas de prueba · H escalones · E estudio del kayak" % Field.DISCHARGE[discharge_index]
+	$"../HUD/Title".text = "Keep High — Laboratorio del río · Q caudal ×%.2f · G rocas de prueba · H escalones · E estudio del kayak · V volcar · Z cámara · T ritmo\n← → girar · ↑ remar · A D cantear (+ Espacio apoyo bajo, F alto)" % Field.DISCHARGE[discharge_index]
 
 
 func river_rate(p: Vector2, v: Vector2) -> Vector2:
@@ -462,16 +491,72 @@ func _physics_process(delta: float) -> void:
 	if Engine.is_editor_hint():
 		return
 	surface_layer.advance(self, delta)
+	driver.command(self, hull)
 	hull.advance(self, delta)
 	model.advance(hull, delta)
 	model.ride(self, hull, delta)
-	camera.position = iso(boat_position(), -slope.wave(fposmod(downstream, reach_length), cross_stream)) + look_ahead # Las olas suben y bajan al kayak, no a la cámara.
+	var out: bool = hull.swimmer.active
+	model.part = Model.BOAT if out else Model.ALL
+	swimmer_model.render_target_update_mode = SubViewport.UPDATE_ALWAYS if out else SubViewport.UPDATE_DISABLED
+	if out:
+		swimmer_model.advance(hull.swimmer, delta)
+		swimmer_model.ride(self, hull.swimmer, delta)
+	follow()
+	ease_camera(delta)
 	queue_redraw()
 	craft.queue_redraw()
 
 
+# La cámara sigue al kayak, y el agua elige qué pedazos dibujar donde ella quedó.
+func follow() -> void:
+	# Las olas suben y bajan al kayak, no a la cámara.
+	var at = who()
+	camera.position = iso(boat_position(), -slope.wave(fposmod(at.downstream, reach_length), at.cross_stream)) + look_ahead
+	surface_layer.look(self)
+
+
+# Al salir del bote o volver a subir, la cámara pasa de uno a otro sin saltar.
+func ease_camera(delta: float) -> void:
+	var there := camera.position
+	if followed != hull.swimmer.active:
+		followed = hull.swimmer.active
+		camera_gap = camera_last - there
+		if camera_gap.length() > 500.0: # Volvió a otro lugar del río.
+			camera_gap = Vector2.ZERO
+	camera_last = there + camera_gap
+	if camera_gap == Vector2.ZERO:
+		return
+	camera_gap *= exp(-delta / 0.35)
+	if camera_gap.length() < 0.5:
+		camera_gap = Vector2.ZERO
+	camera.position = there + camera_gap
+	surface_layer.look(self)
+
+
+var camera_last := Vector2.ZERO
+
+
+# A quién sigue la cámara: el casco o, si está nadando, el kayakista.
+func who():
+	return hull.swimmer if hull.swimmer.active else hull
+
+
 func boat_position() -> Vector2:
-	return hull.position(self)
+	return who().position(self)
+
+
+func draw_craft() -> void:
+	if not model:
+		return
+	if hull.swimmer.active:
+		swimmer_model.draw(self, hull.swimmer, craft)
+	else:
+		model.draw(self, hull, craft)
+
+
+# El bote suelto puede estar a la vuelta de donde el río se repite.
+func loose_boat() -> Vector2:
+	return roundf((who().downstream - hull.downstream) / reach_length) * river_point(reach_length, 0)
 
 
 func bend_angle(s: float) -> float:
@@ -493,10 +578,6 @@ func kayak_water(p: Vector2) -> Vector2:
 
 func flow_at(along: float, across: float) -> float:
 	return kayak_water(Vector2(along, across)).dot(base_velocity(along, across).normalized())
-
-
-func bank_y(edge: Array) -> float:
-	return bank_y_at(downstream, edge)
 
 
 func bank_y_at(along: float, edge: Array) -> float:
@@ -612,11 +693,17 @@ func _draw() -> void:
 	# siguiente, y al saltar de lugar faltarían rocas.
 	var size := get_viewport_rect().size / camera.zoom
 	var screen := Rect2(camera.position - size * 0.5, size)
+	var boat_drawn: bool = not hull.swimmer.active
+	var boat_depth := flat(hull.position(self) + loose_boat(), 0).y
 	for reach: int in [-1, 0, 1]:
 		var origin := reach * river_point(reach_length, 0)
 		var shift := iso(origin, 0)
 		for i in drawn_rocks.size():
 			var rock: Rock = drawn_rocks[i]
+			# El bote suelto va entre las rocas, donde le toca por profundidad.
+			if not boat_drawn and rock_depths[i] + flat(origin, 0).y > boat_depth:
+				boat_drawn = true
+				model.draw(self, hull, self, hull.swimmer.boat_seen(), loose_boat())
 			var spot := rock_spots[i] + shift
 			if not Engine.is_editor_hint() and not screen.grow(rock.radius * 3.0).has_point(spot):
 				continue
@@ -628,6 +715,8 @@ func _draw() -> void:
 				if rock.apron or rock.sheet:
 					back_rocks.append([rock, spot, shift])
 				rock.draw_body(self, spot)
+	if not boat_drawn:
+		model.draw(self, hull, self, hull.swimmer.boat_seen(), loose_boat())
 	for part: Node2D in [sheets, aprons, foreground, front_sheets, front_aprons]:
 		part.queue_redraw()
 

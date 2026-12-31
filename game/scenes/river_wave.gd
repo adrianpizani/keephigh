@@ -23,6 +23,8 @@ const DROPS := 170 # Gotas por ola.
 const WIDE := 2.0 # Hasta dónde llegan las olitas de alrededor, en medios anchos.
 const FOAM_GRID := 7.0 # La espuma va en muchas capas: con menos detalle alcanza.
 const LAYERS := 10 # Capas de la espuma.
+const THICK := 15.0 # Alto de la espuma en la ola más empinada: `thick`, en `river_wave_foam.gdshader`.
+const PILE := 1.3 # Hasta dónde llegan las capas, en altos de espuma. Igual que en ese shader.
 const LEG := 8.0
 var start: float
 var finish: float
@@ -219,7 +221,10 @@ func grid(view, field, ratio: float, pack: Callable, from: float, to: float, wid
 				var k := spots.size() - 1
 				var cell := [spots[k - lanes - 1], spots[k - lanes], spots[k], spots[k - 1]]
 				if cell.any(func(spot): return spot[3] > 0.0 or (wide > 1.0 and spot[4] > 0.0)):
-					cells.append([p.x + p.y, cell])
+					var steep := 0.0 # La mayor espuma que puede haber en el cuadradito.
+					for spot: Array in cell:
+						steep = maxf(steep, THICK * smoothstep(0.075, 0.2, tall * minf(1.0, spot[3] + 0.01) / length))
+					cells.append([p.x + p.y, cell, steep])
 	return cells
 
 
@@ -235,7 +240,11 @@ static func to_mesh(cells: Array, layers: int) -> ArrayMesh:
 	var indices := PackedInt32Array()
 	for layer in maxi(1, layers):
 		var known := {}
+		var height := THICK * PILE * layer / maxi(1, layers)
 		for cell: Array in cells:
+			# Hasta acá no llega ni el bulto más alto: no se dibuja.
+			if layers and height > cell[2] * 1.35 + 2.5 * sqrt(cell[2]) + 7.2:
+				continue
 			var corners := []
 			for spot: Array in cell[1]:
 				var key: Vector2 = spot[1]

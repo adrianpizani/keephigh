@@ -10,11 +10,12 @@ func check_bends() -> void:
 	root.add_child(lab)
 	var view = lab.get_node("RiverView")
 	view.set_physics_process(false)
+	view.hull.balance.steady = true # Mide el agua, no el equilibrio.
 	var eddy = view.shelters.eddies[0]
 	var dt := 1.0 / 30
 	# Entrar a la curva desde aguas arriba, no colocar el bote en el eddy.
 	view.downstream = view.course.turns[0].from - 75
-	view.cross_stream = view.bank_y(view.FAR_EDGE) + 92
+	view.cross_stream = view.bank_y_at(view.downstream, view.FAR_EDGE) + 92
 	var start := Vector2(view.downstream, view.cross_stream)
 	var ok: bool = not eddy.contains(start)
 	var residence := 0.0
@@ -33,7 +34,7 @@ func check_bends() -> void:
 	# En la franja que remonta, el casco sin remar sigue retrocediendo.
 	# Lejos de la roca de s = 2306, que desvía el agua lenta que tiene cerca.
 	view.downstream = 2180.0
-	view.cross_stream = view.bank_y(view.FAR_EDGE) + 64.0
+	view.cross_stream = view.bank_y_at(view.downstream, view.FAR_EDGE) + 64.0
 	view.heading = PI / 2
 	view.paddle_velocity = Vector2.ZERO
 	var held := 0.0

@@ -9,30 +9,36 @@ const ROWS := 25
 const TOP_SPEED := 165.0
 const SIGHT := 1600.0
 const Sunken := preload("res://scenes/river_rock_sunken.gd")
-var bed: ArrayMesh
-var bases: ArrayMesh # Lo hundido de las rocas, sobre el fondo y bajo el agua.
-var skin: ArrayMesh
+const Pieces := preload("res://scenes/river_pieces.gd")
+const MARGIN := 100.0 # Lo que el agua viva se sale de su malla.
+const SLACK := 120.0 # Cuánto se corre la cámara antes de volver a elegir qué se dibuja.
+# Las mallas van en pedazos (`river_pieces.gd`).
+var bed := []
+var bases := [] # Lo hundido de las rocas, sobre el fondo y bajo el agua.
+var skin := []
 const Shoal := preload("res://scenes/river_shoal.gd")
-var shoal: ArrayMesh # El fondo de la franja somera.
-var pebbles: ArrayMesh # Y sus piedras.
+var shoal := [] # El fondo de la franja somera.
+var pebbles := [] # Y sus piedras.
 var shoals := Node2D.new()
 const Wave := preload("res://scenes/river_wave.gd")
-var swells: ArrayMesh # El cuerpo de las olas.
+var swells := [] # El cuerpo de las olas.
 var waves := Node2D.new()
-var breakers: ArrayMesh # La espuma de las olas que rompen.
+var breakers := [] # La espuma de las olas que rompen.
 var surf := Node2D.new()
-var leaps: ArrayMesh # Las gotas que saltan.
+var leaps := [] # Las gotas que saltan.
 var drops := Node2D.new()
 var surf_over := Node2D.new() # La misma, por encima del kayak.
 const Slide := preload("res://scenes/river_slide.gd")
-var slick: ArrayMesh # El agua lisa que se monta sobre las rocas, del lado que ellas tapan.
+var slick := [] # El agua lisa que se monta sobre las rocas, del lado que ellas tapan.
 var slides := Node2D.new()
 var stones := Node2D.new()
 var layer := Node2D.new()
 const Foam := preload("res://scenes/river_foam.gd")
 var cushions: Foam
 var spray: Foam # La misma espuma, por encima del kayak: la agrega `river_view.gd`.
+var breakers_over := [] # De la espuma de las olas, lo que puede tapar al kayak.
 var near_reaches := [0] # Repeticiones del tramo que alcanza a ver la cámara.
+var sight := Rect2() # Y qué parte de la pantalla del río: lo de afuera no se dibuja.
 
 
 func _init() -> void:
@@ -43,7 +49,7 @@ func _init() -> void:
 	paint.set_shader_parameter("noise", make_noise())
 	shoals.material = ShaderMaterial.new()
 	shoals.material.shader = preload("res://scenes/river_shoal.gdshader")
-	shoals.draw.connect(func(): if shoal: draw_reaches(shoals, shoal))
+	shoals.draw.connect(func(): draw_reaches(shoals, shoal))
 	add_child(shoals)
 	stones.draw.connect(draw_stones)
 	add_child(stones)
@@ -51,7 +57,7 @@ func _init() -> void:
 	waves.material.shader = preload("res://scenes/river_wave.gdshader")
 	waves.material.set_shader_parameter("noise", paint.get_shader_parameter("noise"))
 	waves.material.set_shader_parameter("top_speed", TOP_SPEED)
-	waves.draw.connect(func(): if swells: draw_reaches(waves, swells))
+	waves.draw.connect(func(): draw_reaches(waves, swells))
 	add_child(waves)
 	layer.material = paint
 	layer.draw.connect(draw_skin)
@@ -61,7 +67,8 @@ func _init() -> void:
 		foam.material.shader = preload("res://scenes/river_wave_foam.gdshader")
 		foam.material.set_shader_parameter("noise", paint.get_shader_parameter("noise"))
 		foam.material.set_shader_parameter("top_speed", TOP_SPEED)
-		foam.draw.connect(func(): if breakers: draw_reaches(foam, breakers))
+	surf.draw.connect(func(): draw_reaches(surf, breakers))
+	surf_over.draw.connect(func(): draw_reaches(surf_over, breakers_over))
 	add_child(surf)
 	surf_over.material.set_shader_parameter("deck", Foam.DECK)
 	cushions = Foam.new(self, paint.get_shader_parameter("noise"), TOP_SPEED)
@@ -69,7 +76,7 @@ func _init() -> void:
 	slides.material = ShaderMaterial.new()
 	slides.material.shader = preload("res://scenes/river_slide.gdshader")
 	slides.material.set_shader_parameter("noise", paint.get_shader_parameter("noise"))
-	slides.draw.connect(func(): if slick: draw_reaches(slides, slick))
+	slides.draw.connect(func(): draw_reaches(slides, slick))
 	add_child(slides)
 	spray = Foam.new(self, paint.get_shader_parameter("noise"), TOP_SPEED)
 	spray.cover_boat()
@@ -77,7 +84,7 @@ func _init() -> void:
 	drops.material = ShaderMaterial.new()
 	drops.material.shader = preload("res://scenes/river_wave_drops.gdshader")
 	drops.material.set_shader_parameter("noise", paint.get_shader_parameter("noise"))
-	drops.draw.connect(func(): if leaps: draw_reaches(drops, leaps))
+	drops.draw.connect(func(): draw_reaches(drops, leaps))
 	spray.add_child(drops)
 
 
@@ -96,14 +103,36 @@ static func make_noise() -> ImageTexture:
 # El caudal multiplica todo el campo por igual: se guarda a ×1 y se acelera el
 # reloj, sin rehacer la malla.
 func advance(view, delta: float) -> void:
-	var focus: float = view.downstream
+	var paint: ShaderMaterial = layer.material
+	var last: float = paint.get_shader_parameter("flow_time") if paint.get_shader_parameter("flow_time") != null else 0.0
+	last += delta * discharge(view)
+	paint.set_shader_parameter("flow_time", last)
+	cushions.material.set_shader_parameter("flow_time", last)
+	for part: Node2D in [waves, surf, surf_over, drops, slides]:
+		part.material.set_shader_parameter("flow_time", last)
+	# Sólo hace falta con el kayak entre las olas.
+	surf_over.visible = view.slope.trains.any(func(train): return view.who().downstream > train.start - 60.0 and view.who().downstream < train.finish + 60.0)
+	surf_over.material.set_shader_parameter("boat", view.iso(view.boat_position(), 0))
+	for train in view.slope.trains:
+		train.now = last
+	spray.material.set_shader_parameter("flow_time", last)
+	spray.material.set_shader_parameter("boat", view.iso(view.boat_position(), 0))
+
+
+# Qué parte del río se dibuja. Va después de mover la cámara: al saltar de lugar, o donde
+# el río vuelve a empezar, un cuadro con lo anterior saldría sin agua.
+func look(view) -> void:
+	var focus: float = view.who().downstream
 	var near := [0]
 	if focus < SIGHT:
 		near.append(-1)
 	if focus > view.reach_length - SIGHT:
 		near.append(1)
-	if near != near_reaches:
+	var size: Vector2 = view.get_viewport_rect().size / view.camera.zoom
+	var screen := Rect2(view.camera.position - size * 0.5, size).grow(MARGIN)
+	if near != near_reaches or not sight.encloses(screen):
 		near_reaches = near
+		sight = screen.grow(SLACK)
 		queue_redraw()
 		shoals.queue_redraw()
 		stones.queue_redraw()
@@ -115,20 +144,6 @@ func advance(view, delta: float) -> void:
 		layer.queue_redraw()
 		cushions.queue_redraw()
 		spray.queue_redraw()
-	var paint: ShaderMaterial = layer.material
-	var last: float = paint.get_shader_parameter("flow_time") if paint.get_shader_parameter("flow_time") != null else 0.0
-	last += delta * discharge(view)
-	paint.set_shader_parameter("flow_time", last)
-	cushions.material.set_shader_parameter("flow_time", last)
-	for part: Node2D in [waves, surf, surf_over, drops, slides]:
-		part.material.set_shader_parameter("flow_time", last)
-	# Sólo hace falta con el kayak entre las olas.
-	surf_over.visible = view.slope.trains.any(func(train): return view.downstream > train.start - 60.0 and view.downstream < train.finish + 60.0)
-	surf_over.material.set_shader_parameter("boat", view.iso(view.boat_position(), 0))
-	for train in view.slope.trains:
-		train.now = last
-	spray.material.set_shader_parameter("flow_time", last)
-	spray.material.set_shader_parameter("boat", view.iso(view.boat_position(), 0))
 
 
 func discharge(view) -> float:
@@ -137,31 +152,33 @@ func discharge(view) -> float:
 
 func refresh(view) -> void:
 	var made: Array = Wave.build(view, view.water, view.slope.trains, discharge(view), func(flow): return pack(flow / TOP_SPEED))
-	swells = made[0]
-	breakers = made[1]
-	leaps = made[2]
+	swells = Pieces.cut(made[0])
+	breakers = Pieces.cut(made[1])
+	breakers_over = Pieces.cut(made[1], func(arrays, k): return arrays[Mesh.ARRAY_COLOR][k].a * Wave.THICK * Wave.PILE < Foam.DECK)
+	leaps = Pieces.cut(made[2])
 	waves.queue_redraw()
 	for foam in [surf, surf_over, drops]:
 		foam.queue_redraw()
 	cushions.choose_pillows(view, view.water)
 	Slide.choose(view, view.water)
-	slick = Slide.build(view, view.water)
+	slick = Pieces.cut(Slide.build(view, view.water))
 	slides.queue_redraw()
-	skin = build_skin(view, view.water)
+	skin = Pieces.cut(build_skin(view, view.water))
 	layer.queue_redraw()
 	cushions.refresh(view, view.water, discharge(view))
 	cushions.build_aprons(view, view.water, discharge(view))
-	spray.mesh = cushions.mesh
+	# Por encima del kayak, sólo las capas que pasan la cubierta.
+	spray.pieces = Pieces.cut(cushions.mesh, func(arrays, k): return arrays[Mesh.ARRAY_CUSTOM0][k * 4 + 1] < Foam.DECK)
 	spray.queue_redraw()
 
 
 func place_bases(view) -> void:
-	bases = Sunken.new().build(view, view.shore_stones + view.rocks + view.flush_rocks) if view.water_clarity > 0.0 else null
+	bases = Pieces.cut(Sunken.new().build(view, view.shore_stones + view.rocks + view.flush_rocks)) if view.water_clarity > 0.0 else []
 	stones.queue_redraw()
 	shoals.material.set_shader_parameter("clarity", view.water_clarity)
 	if not shoal:
-		shoal = Shoal.build_sand(view)
-		pebbles = Shoal.build_stones(view)
+		shoal = Pieces.cut(Shoal.build_sand(view))
+		pebbles = Pieces.cut(Shoal.build_stones(view))
 	shoals.queue_redraw()
 
 
@@ -387,25 +404,25 @@ func eddyline(view, field, p: Vector2) -> Vector4:
 
 
 # El tramo se repite: cerca de la costura se dibuja también el vecino.
-func draw_reaches(on: Node2D, mesh: ArrayMesh, seen := 1.0) -> void:
+func draw_reaches(on: Node2D, pieces: Array, seen := 1.0) -> void:
 	var view = get_parent()
 	for reach: int in [-1, 0, 1] if Engine.is_editor_hint() else near_reaches:
 		var origin: Vector2 = reach * view.river_point(view.reach_length, 0)
-		on.draw_mesh(mesh, null, Transform2D(0.0, view.iso(origin, 0)), Color(1, 1, 1, seen))
+		var shift: Vector2 = view.iso(origin, 0)
+		for piece: Array in pieces:
+			if Engine.is_editor_hint() or sight.intersects(Rect2(piece[1].position + shift, piece[1].size)):
+				on.draw_mesh(piece[0], null, Transform2D(0.0, shift), Color(1, 1, 1, seen))
 
 
 func _draw() -> void:
-	if bed:
-		draw_reaches(self, bed)
+	draw_reaches(self, bed)
 
 
 func draw_stones() -> void:
 	if bases: # Con el agua turbia del todo no se ve ninguna.
-		if pebbles:
-			draw_reaches(stones, pebbles, get_parent().water_clarity)
+		draw_reaches(stones, pebbles, get_parent().water_clarity)
 		draw_reaches(stones, bases)
 
 
 func draw_skin() -> void:
-	if skin:
-		draw_reaches(layer, skin)
+	draw_reaches(layer, skin)

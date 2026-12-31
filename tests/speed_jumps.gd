@@ -15,6 +15,7 @@ func check_jumps() -> void:
 	root.add_child(lab)
 	var view = lab.get_node("RiverView")
 	view.set_physics_process(false)
+	view.hull.balance.steady = true # Mide el agua, no el equilibrio.
 	var ok := joints(view)
 	ok = eddylines(view) and ok
 	view.rocks.clear()
@@ -82,7 +83,7 @@ func shores(view) -> bool:
 					worst = maxf(worst, v.distance_to(speed))
 				speed = v
 				last = now
-				gap = side * (view.bank_y(edge) - view.cross_stream) - view.HULL_CLEARANCE
+				gap = side * (view.bank_y_at(view.downstream, edge) - view.cross_stream) - view.HULL_CLEARANCE
 				ok = ok and gap > -0.001
 				if gap < 0.001:
 					break

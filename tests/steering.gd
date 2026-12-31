@@ -10,6 +10,7 @@ func check_steering() -> void:
 	root.add_child(lab)
 	var view = lab.get_node("RiverView")
 	view.set_physics_process(false)
+	view.hull.balance.steady = true # Mide el agua, no el equilibrio.
 	var dt := 0.1
 	var passive := Vector2.ZERO
 	for tick in 21:
@@ -121,8 +122,8 @@ func check_steering() -> void:
 		var closest := INF
 		for i in 18:
 			view._physics_process(dt)
-			var edge: float = (view.bank_y(view.NEAR_EDGE) - view.HULL_CLEARANCE if side == 1
-				else view.bank_y(view.FAR_EDGE) + view.HULL_CLEARANCE)
+			var edge: float = (view.bank_y_at(view.downstream, view.NEAR_EDGE) - view.HULL_CLEARANCE if side == 1
+				else view.bank_y_at(view.downstream, view.FAR_EDGE) + view.HULL_CLEARANCE)
 			var gap: float = side * (edge - view.cross_stream)
 			ok = ok and gap > -0.001
 			closest = minf(closest, absf(gap))

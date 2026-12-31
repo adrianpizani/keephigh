@@ -84,7 +84,7 @@ En la recta previa al bloque central, derivar sin remar y mirar el desplazamient
 
 **Modelo visible:** el kayak es un modelo 3D animado que `craft_model.gd` muestra con la proyección isométrica del río. Las puntas del modelo coinciden con las que usa el casco para el pliegue, y lo que queda bajo la superficie no se dibuja. `river_hull.gd` decide en qué instancia está el personaje; el modelo solo la muestra. Las instancias y la pauta para sumar animaciones están en [06 — Personaje y kayak](06-character.md).
 
-**Módulos:** el agua sigue en `river_current.gd`, incluida la retención de un punto. La pose y las reglas del casco viven en `river_hull.gd`: gobierno, alineación sin gobierno, pliegue sobre una punta retenida, remada con arranque lento y pico de potencia, deriva, estelas, orilla y contacto con rocas. `river_view.gd` arma el tramo, lee el control y dibuja. El mapa de este laboratorio sigue descrito en la vista; otro río debería poder alimentar las mismas reglas. Un remo suelto u otro casco alargado podrían usar la misma retención y el mismo pliegue.
+**Módulos:** el agua sigue en `river_current.gd`, incluida la retención de un punto. La pose y las reglas del casco viven en `river_hull.gd`: gobierno, alineación sin gobierno, pliegue sobre una punta retenida, remada con arranque lento y pico de potencia, deriva, estelas, orilla y contacto con rocas. `river_view.gd` arma el tramo y dibuja. El casco no lee el teclado: obedece las órdenes de `craft_orders.gd` (remar, girar a cada lado), que en cada cuadro escribe quien lo maneja. Hoy es `craft_keyboard.gd`; una IA u otra persona sólo necesitan su propio `command`. Un movimiento nuevo, como el canteo, suma su orden ahí y así sirve para cualquiera que maneje. El mapa de este laboratorio sigue descrito en la vista; otro río debería poder alimentar las mismas reglas. Un remo suelto u otro casco alargado podrían usar la misma retención y el mismo pliegue.
 
 Para verlo: **F5**, girar la proa de costado con **← / →**, soltar y no remar. El casco debería quedarse un instante de costado y después acomodarse despacio a favor de la corriente. Con **↑**, el rumbo se mantiene mientras se rema. Al soltar, también queda un instante antes de que la corriente lo gire. En el primer recodo, entrar de costado hasta que una punta quede en el retorno y la otra en la corriente: sin remar, el casco debería plegarse sobre el flujo. Lo mismo al apoyar una punta en una roca o en la costa. Si llega a la franja que remonta, sigue retrocediendo.
 
@@ -109,7 +109,7 @@ Acordado con Adrian. El ángulo se mide entre la corriente y la perpendicular a 
 
 - **De almohada a slide** se pasa de a poco alrededor de los 45°: en el medio hay una mezcla.
 - **Tapada o no** depende de la altura de cada roca y del caudal (**Q**). La misma roca puede ser almohada con poca agua y lomo con mucha.
-- **Volumen y vuelco** quedan para después. La almohada terminará siendo un relieve que puede volcar.
+- **La almohada en el bote** (31 dic 2026): el casco la siente en la proa, el medio y la popa (`feel_cushion`, `river_hull.gd`). Empuja para atrás, casi tanto como la corriente (`CUSHION_PUSH`), y desequilibra ([`06-character.md`](06-character.md), «Equilibrio y energía»).
 - **Formas:** hay dos rocas de prueba en la recta larga (tecla **G**) y el resto del río reparte cinco siluetas, facetadas o redondeadas. `scatter_rocks` (`river_view.gd`) suma rocas después de la bahía con semilla fija y deja libres la franja profunda y el interior de los dos giros grandes. Las piedras de orilla no se chocan ni cambian el agua.
 
 ## Desnivel
@@ -168,7 +168,7 @@ Una roca grande de la costa **de la que salen otras más chicas**. Es un solo ob
 
 Detrás de toda roca tapada, sobre un escalón o en agua pareja, hay un hueco (`river_hole.gd`): el agua cae siguiendo el contorno de la roca, parte vuelve hacia ella y se llena de espuma.
 
-- **Fuerza:** sale del ancho de la roca y de lo que cae el agua. Los chicos frenan; en los grandes el agua vuelve y retienen. `GRIP` regula cuánto.
+- **Fuerza:** sale del ancho de la roca y de lo que cae el agua. Los chicos frenan; en los grandes el agua vuelve y retienen. `GRIP` regula cuánto; se subió el 31 dic 2026 porque a Adrian se le pasaban fácil. Para el equilibrio cuenta entero desde donde el bote queda trabado (`grab`).
 - **Salida:** remando derecho se pasa. A la deriva, el agua escurre de a poco hacia los costados (`SPILL`) y termina soltando.
 - **El casco:** cada punta siente su agua, así que entrar torcido lo gira.
 - **Fuera de un escalón:** el agua sube apenas sobre la roca, cae detrás y recupera su altura. Cuanta más agua encima (`cover`), menos cae, menos retiene y menos se ve la roca: apenas una sombra (`veil`, `river_rock_sunken.gd`). Se colocan en `SUNKEN_ROCKS` (`river_view.gd`).

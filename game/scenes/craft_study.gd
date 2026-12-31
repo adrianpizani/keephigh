@@ -3,6 +3,7 @@ extends Node2D
 # Estudio del kayak y del kayakista. Usa el mismo dibujo y la misma pose que el mapa.
 const Hull := preload("res://scenes/river_hull.gd")
 var hull := Hull.new()
+var driver = preload("res://scenes/craft_keyboard.gd").new()
 const Model := preload("res://scenes/craft_model.gd")
 var model := Model.new()
 var turn_degrees_per_second := 100.0
@@ -35,13 +36,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	elif event.keycode == KEY_G:
 		spinning = not spinning
 	elif event.keycode == KEY_N:
-		# Control del jugador y después cada instancia de la tabla.
-		var names: Array = [&""] + Model.Animations.TABLE.keys()
+		# Control del jugador y después cada instancia de la tabla. Las del vuelco no: sin el
+		# giro del casco no dicen nada, y se ven con V.
+		var names: Array = [&""] + Model.Animations.TABLE.keys().filter(func(key): return not Hull.Capsize.owns(key))
 		model.preview = names[(names.find(model.preview) + 1) % names.size()]
 	elif event.keycode == KEY_R:
 		hull.place(0.0, 0.0, 0.15)
 		spinning = false
-	else:
+	elif not hull.capsize.press(event.keycode):
 		return
 	show_title()
 	get_viewport().set_input_as_handled()
@@ -50,10 +52,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	var dt: float = delta * (0.28 if slow else 1.0)
+	driver.command(self, hull)
+	hull.lose_balance(dt)
 	hull.steer(self, dt)
+	hull.lean(dt)
 	if spinning and is_zero_approx(hull.turn_rate):
 		hull.heading = wrapf(hull.heading + dt * 0.7, -PI, PI)
-	var paddling := Input.is_action_pressed("ui_up")
+	var paddling: bool = hull.orders.paddle and not hull.bracing()
 	if paddling:
 		hull.paddle_time += dt
 	else:
@@ -75,7 +80,7 @@ func show_title() -> void:
 	var pose := "%s (fija)" % model.preview if model.preview else str(hull.instance)
 	var scale_name := "cerca" if close_view else "escala del mapa"
 	var pace := "lento" if slow else "ritmo normal"
-	title.text = "Keep High — Estudio del kayak · %s · %s · %s\n← → girar · ↑ remar · Z zoom · X lento · G girar solo · N instancia · R reiniciar · E volver al río" % [pose, scale_name, pace]
+	title.text = "Keep High — Estudio del kayak · %s · %s · %s\n← → girar · ↑ remar · A D cantear · Espacio apoyo bajo · F apoyo alto · V volcar (después: V roll, B roll fallido, M nadar)\nZ zoom · X lento · G girar solo · N instancia · R reiniciar · E volver al río" % [pose, scale_name, pace]
 
 
 func river_point(along: float, across: float) -> Vector2:

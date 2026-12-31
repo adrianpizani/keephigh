@@ -17,6 +17,7 @@ func check_navigation() -> void:
 	root.add_child(lab)
 	var view = lab.get_node("RiverView")
 	view.set_physics_process(false)
+	view.hull.balance.steady = true # Mide el agua, no el equilibrio.
 	var rock = view.boulder
 	var dt := 1.0 / 60
 	# Casco sin impulso y un punto que flota, sueltos juntos antes del bloque.

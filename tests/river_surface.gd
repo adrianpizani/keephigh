@@ -16,21 +16,27 @@ func press(view, code: Key) -> void:
 
 func matches(view, water: Callable) -> bool:
 	var layer = view.surface_layer
-	var arrays: Array = layer.skin.surface_get_arrays(0)
-	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
-	var ground: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	# Los triángulos que se dibujan, en orden, juntando los pedazos.
+	var colors := PackedColorArray()
+	var ground := PackedVector2Array()
+	for piece: Array in layer.skin:
+		var arrays: Array = piece[0].surface_get_arrays(0)
+		for corner: int in arrays[Mesh.ARRAY_INDEX]:
+			colors.append(arrays[Mesh.ARRAY_COLOR][corner])
+			ground.append(arrays[Mesh.ARRAY_TEX_UV][corner])
 	# Las secciones parejas y las que marcan los escalones, como en la malla.
 	var count := ceili(view.reach_length / layer.STEP)
 	var sections: Array = view.slope.breaks()
 	for i in count + 1:
 		sections.append(view.reach_length * i / count)
 	sections.sort()
-	if ground.size() < sections.size() * layer.ROWS:
+	if ground.size() < (sections.size() - 1) * (layer.ROWS - 1) * 6:
 		return false
 	var worst := 0.0
 	for i in range(1, sections.size() - 1, 7):
 		for row in range(1, layer.ROWS - 1, 5):
-			var k: int = i * layer.ROWS + row
+			# Cada cuadradito son seis esquinas; la tercera es la suya.
+			var k: int = ((i - 1) * (layer.ROWS - 1) + row - 1) * 6 + 2
 			var s: float = sections[i]
 			var y := lerpf(view.bank_y_at(s, view.FAR_EDGE), view.bank_y_at(s, view.NEAR_EDGE), row / float(layer.ROWS - 1))
 			s = view.slope.warp(s, y)
@@ -73,11 +79,11 @@ func edges_marked(view) -> bool:
 
 # Lo hundido de las rocas se ve a través del agua, salvo que sea opaca.
 func sunken_rocks_show(view) -> bool:
-	var shown: bool = view.surface_layer.bases != null
+	var shown: bool = not view.surface_layer.bases.is_empty()
 	view.water_clarity = 0.0
-	var hidden: bool = view.surface_layer.bases == null
+	var hidden: bool = view.surface_layer.bases.is_empty()
 	view.water_clarity = 1.0
-	return shown and hidden and view.surface_layer.bases != null
+	return shown and hidden and not view.surface_layer.bases.is_empty()
 
 
 # Una roca hace almohada si recibe el agua de frente y slide si la parte; nunca las dos.

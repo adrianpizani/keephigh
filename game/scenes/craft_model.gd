@@ -29,6 +29,8 @@ const MAX_PIXELS := 1536
 var preview := &""
 var pivot := Node3D.new()
 var player: AnimationPlayer
+var skeleton: Skeleton3D
+var edge_poses := [{}, {}] # Izquierda y derecha: cuánto se aparta cada hueso de su reposo.
 var current := &""
 var last_phase := 0.0
 # Cómo lo acomoda la superficie: altura, cabeceo y rolido.
@@ -38,6 +40,13 @@ var lift := 0.0
 var pitch := 0.0
 var roll := 0.0
 var materials: Array[ShaderMaterial] = []
+# El bote y el kayakista giran juntos al volcar y se separan al nadar.
+enum { ALL, BOAT, BODY }
+var part := ALL # Nadando, cada uno se dibuja por su lado.
+var boat: Node3D
+var paddler: Node3D
+var boat_home: Transform3D
+var paddler_home: Transform3D
 
 
 func _init() -> void:
@@ -86,6 +95,10 @@ func add_model() -> void:
 	model.position = Vector3(BOW - box.end.x * units, -WATERLINE * units, -box.get_center().z * units)
 	model.get_node("Kayakista").scale *= PADDLER_SCALE
 	pivot.add_child(model)
+	boat = hull_mesh
+	paddler = model.get_node("Kayakista")
+	boat_home = boat.transform
+	paddler_home = paddler.transform
 	for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		for i in mesh.mesh.get_surface_count():
 			var source := mesh.mesh.surface_get_material(i) as BaseMaterial3D
@@ -96,6 +109,34 @@ func add_model() -> void:
 			materials.append(material)
 	player = model.find_children("*", "AnimationPlayer", true, false)[0]
 	player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	skeleton = model.find_children("*", "Skeleton3D", true, false)[0]
+	for side in 2:
+		read_edge(player.get_animation(Animations.EDGES[side]), edge_poses[side])
+
+
+func read_edge(pose: Animation, into: Dictionary) -> void:
+	for track in pose.get_track_count():
+		var bone := StringName(pose.track_get_path(track).get_concatenated_subnames())
+		if not bone in Animations.EDGE_BONES:
+			continue
+		var index := skeleton.find_bone(bone)
+		var rest := skeleton.get_bone_rest(index)
+		var change: Transform3D = into.get(index, Transform3D.IDENTITY)
+		if pose.track_get_type(track) == Animation.TYPE_ROTATION_3D:
+			change.basis = Basis(rest.basis.get_rotation_quaternion().inverse() * pose.rotation_track_interpolate(track, 0.0))
+		elif pose.track_get_type(track) == Animation.TYPE_POSITION_3D:
+			change.origin = pose.position_track_interpolate(track, 0.0) - rest.origin
+		into[index] = change
+
+
+# Suma el canteo a lo que la animación acaba de poner. Todas mueven estos huesos, así que
+# en cada cuadro se parte de una pose limpia.
+func add_edge(amount: float) -> void:
+	var change: Dictionary = edge_poses[0 if amount < 0.0 else 1]
+	for index: int in change:
+		var turn := Quaternion.IDENTITY.slerp(change[index].basis.get_rotation_quaternion(), absf(amount))
+		skeleton.set_bone_pose_rotation(index, skeleton.get_bone_pose_rotation(index) * turn)
+		skeleton.set_bone_pose_position(index, skeleton.get_bone_pose_position(index) + change[index].origin * absf(amount))
 
 
 # Caja de los vértices ya girados: la del AABB girado queda más larga.
@@ -108,6 +149,11 @@ static func outline(mesh: MeshInstance3D, to_space: Transform3D) -> AABB:
 
 
 func advance(hull, delta: float) -> void:
+	play(hull, delta)
+	add_edge(hull.edge)
+
+
+func play(hull, delta: float) -> void:
 	var wanted: StringName = preview if preview else hull.instance
 	var entry: Dictionary = Animations.TABLE.get(wanted, {})
 	if entry.is_empty() or not player.has_animation(entry.animation):
@@ -144,6 +190,19 @@ func ride(view, hull, delta: float) -> void:
 	roll = lerpf(roll, atan((level.call(0.0, -8.0) - level.call(0.0, 8.0)) / 16.0) * ROLL_SHARE, share)
 
 
+# El giro del vuelco es sobre la línea de flotación. Al salir, el cuerpo termina de darse
+# vuelta solo y sube del lado contrario al que cayó.
+func turn_over(capsize, gap: float) -> void:
+	boat.visible = part != BODY
+	paddler.visible = part != BOAT
+	var space: Transform3D = (boat.get_parent() as Node3D).transform
+	var over := Transform3D(Basis(Vector3.RIGHT, capsize.heel), Vector3.ZERO)
+	boat.transform = space.affine_inverse() * over * space * boat_home
+	if capsize.apart > 0.0:
+		over = Transform3D(Basis(Vector3.RIGHT, capsize.side * PI * (1.0 + capsize.apart)), Vector3(0, 0, -capsize.side * gap * capsize.apart))
+	paddler.transform = space.affine_inverse() * over * space * paddler_home
+
+
 func draw_shadow(view, hull, on) -> void:
 	var points := PackedVector2Array()
 	for side: float in [1.0, -1.0]:
@@ -156,16 +215,24 @@ func draw_shadow(view, hull, on) -> void:
 		on.draw_colored_polygon(points, Color(0.05, 0.12, 0.14, 0.28))
 
 
-# `on` es sobre qué se dibuja, si no es la vista misma.
-func draw(view, hull, on = view) -> void:
-	draw_shadow(view, hull, on)
-	pivot.basis = Basis(Vector3.UP, -hull.heading) * Basis(Vector3.BACK, pitch) * Basis(Vector3.RIGHT, roll)
+# `on` es sobre qué se dibuja, si no es la vista misma; `seen`, cuánto se ve; `shift`, en
+# qué repetición del río.
+func draw(view, hull, on = view, seen := 1.0, shift := Vector2.ZERO) -> void:
+	if part == ALL:
+		draw_shadow(view, hull, on)
+	var afloat := Basis(Vector3.UP, -hull.heading) * Basis(Vector3.BACK, pitch) * Basis(Vector3.RIGHT, roll)
+	# El canteo inclina el casco; el agua queda como está.
+	pivot.basis = afloat * Basis(Vector3.RIGHT, hull.edge * hull.EDGE_ANGLE)
+	turn_over(hull.capsize, hull.SWIM_GAP if part == ALL else 0.0)
+	# Volcado, lo que está bajo el agua se adivina: si no, el roll no se entiende.
+	var over: float = maxf(hull.capsize.apart, smoothstep(0.6, 1.5, absf(angle_difference(0.0, hull.capsize.heel))))
 	for material in materials:
-		material.set_shader_parameter("water_up", pivot.basis.y)
+		material.set_shader_parameter("water_up", afloat.y)
+		material.set_shader_parameter("under", over)
 	# Un píxel del cuadro por píxel de pantalla, también al acercar la cámara.
 	var zoom: float = (view.get_viewport().get_screen_transform() * view.get_global_transform_with_canvas()).get_scale().x
 	var pixels := clampi(ceili(FRAME * zoom), 64, MAX_PIXELS)
 	if size.x != pixels:
 		size = Vector2i(pixels, pixels)
-	var center: Vector2 = view.iso(hull.position(view), lift)
-	on.draw_texture_rect(get_texture(), Rect2(center - Vector2.ONE * FRAME * 0.5, Vector2.ONE * FRAME), false)
+	var center: Vector2 = view.iso(hull.position(view) + shift, lift)
+	on.draw_texture_rect(get_texture(), Rect2(center - Vector2.ONE * FRAME * 0.5, Vector2.ONE * FRAME), false, Color(1, 1, 1, seen))

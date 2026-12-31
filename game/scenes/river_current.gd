@@ -25,8 +25,9 @@ var holes := [] # Detrás de las rocas tapadas.
 var shelters: Shelters
 var sections := PackedFloat32Array()
 var vertices := PackedVector2Array()
-# Almohada y slide en el último punto consultado; sólo los usa el dibujo.
+# Almohada y slide en el último punto consultado: los usan el dibujo y el casco.
 var struck := Vector2.ZERO
+var bounce := Vector2.ZERO # Hacia dónde rebota esa almohada, con su fuerza.
 var arriving := Vector2.ZERO # La corriente antes de encontrar rocas o reparos.
 var rush := 0.0 # Fuerza de la corriente antes de los obstáculos: 1 en el canal.
 # Rocas que pueden influir en cada tramo del río, para no recorrerlas todas.
@@ -154,6 +155,7 @@ func velocity(view, s: float, y: float) -> Vector2:
 	if shelters:
 		flow = shelters.velocity(view, p, flow, speed)
 	struck = Vector2.ZERO
+	bounce = Vector2.ZERO
 	arriving = flow
 	rush = flow.length() / speed
 	var around := rocks_near(s)
@@ -162,6 +164,8 @@ func velocity(view, s: float, y: float) -> Vector2:
 			continue
 		var hit: Array = rock.strike(view.river_point(s, y) - view.river_point(rock.at.x, rock.at.y), flow, speed)
 		flow = hit[0]
+		if hit[1] > struck.x:
+			bounce = hit[3] * hit[1]
 		struck = struck.max(Vector2(hit[1], hit[2]))
 	for rock in around:
 		var jet: float = rock.jet(p)
@@ -201,15 +205,23 @@ func velocity(view, s: float, y: float) -> Vector2:
 	return flow * lerpf(1, smoothstep(STILL_WATER, SHORE_BLEND, clearance), quiet)
 
 
+# Si cerca de un punto hay alguna roca ancha, de las que arman almohada.
+func pillow_near(s: float, reach: float) -> bool:
+	for rock in rocks_near(s):
+		if rock.breadth > 12.0 and absf(s - rock.at.x) < rock.radius + rock.strike_reach() + reach:
+			return true
+	return false
+
+
 # Paso libre común. Sólo después se resuelven los contactos según la forma
 # del objeto: punto flotante o casco orientado. La remada es relativa al agua.
 func step(view, p: Vector2, dt: float, propulsion := Vector2.ZERO) -> Vector2:
 	return p + view.river_rate(p, velocity(view, p.x, p.y) + propulsion) * dt
 
 
-# Un punto que flota, sin casco. Sirve de testigo en las pruebas.
-func drift(view, p: Vector2, dt: float) -> Vector2:
-	var next := step(view, p, dt)
+# Un punto que flota, sin casco: quien nada, y el testigo de las pruebas.
+func drift(view, p: Vector2, dt: float, propulsion := Vector2.ZERO) -> Vector2:
+	var next := step(view, p, dt, propulsion)
 	next = wet_point(view, next)
 	var corrected := false
 	for rock in rocks:

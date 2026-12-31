@@ -98,7 +98,7 @@ En el sandbox inicial el NPC puede ser visual/presente sin mecánicas de interac
 **Vuelco, roll y nado (v1)**
 - Ante un vuelco → hasta **3 intentos de roll**.
 - **Input:** combinación de teclas, afectada por factores de simulación (cansancio, grado del río). Detalle de teclas → doc de prototipo.
-- Si fallan los 3 → **nadas** → **game over del nivel** (solución v1; mejorable en iteraciones futuras).
+- Si fallan los 3 → **nadas** → **game over del nivel** (solución v1; mejorable en iteraciones futuras). *Desde el 30 dic 2026 el nado es parte del juego: ver el roadmap.*
 - El roll sigue siendo el diferenciador central: la habilidad que separa al que domina el río del que no.
 
 **Nado y rescate (futuro)**

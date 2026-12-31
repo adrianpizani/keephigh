@@ -10,6 +10,7 @@ hace que Godot la importe en bucle, sin el sufijo en el nombre.
 import os
 
 import bpy
+from io_scene_gltf2.blender.exp import gltf2_blender_gather_animation_sampler_keyframes as keyframes
 
 rig = bpy.data.objects["Kayakista"]
 anim = rig.animation_data
@@ -30,6 +31,10 @@ previous = anim.action
 frame = bpy.context.scene.frame_current
 active, mode = view_layer.objects.active, bpy.context.mode
 mutes = [t.mute for t in anim.nla_tracks]
+# El exportador descarta el giro de un hueso que queda quieto en toda la acción, y en
+# Godot ese hueso toma la pose de otra. Una pose sostenida necesita todos sus huesos.
+is_constant = keyframes.fcurve_is_constant
+keyframes.fcurve_is_constant = lambda keys: False
 try:
     for track in anim.nla_tracks:
         track.mute = True  # Cada acción se muestrea sola, sin mezclarse.
@@ -46,6 +51,7 @@ try:
         export_lights=False,
     )
 finally:
+    keyframes.fcurve_is_constant = is_constant
     anim.action = previous
     for track, mute in zip(anim.nla_tracks, mutes):
         track.mute = mute

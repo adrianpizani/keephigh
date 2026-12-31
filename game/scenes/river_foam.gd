@@ -26,8 +26,12 @@ const TAIL_TALL := 5.8
 const TAIL_REACH := 0.5 # Hasta qué parte de la estela llega.
 const TO_LIGHT := Vector2(-4.0, -4.0) # Hacia arriba de la pantalla, sobre el suelo.
 var mesh: ArrayMesh
+var pieces := [] # La malla, en pedazos (`river_pieces.gd`).
 var surface
 var only_front := false
+# Qué parte de las capas se dibuja. Con 0.66 queda la espuma de calidad baja: casi igual y
+# hasta 0,9 ms más barata por cuadro (`docs/07-roadmap.md`). Va antes de armar la malla.
+var thrift := 1.0
 
 
 func _init(from, noise: Texture2D, top_speed: float) -> void:
@@ -46,6 +50,7 @@ func cover_boat() -> void:
 
 func refresh(view, field, ratio: float) -> void:
 	mesh = build(view, field, ratio)
+	pieces = surface.Pieces.cut(mesh)
 	queue_redraw()
 
 
@@ -283,6 +288,7 @@ func stack(spots: Array, rows: int, steps: int, layers: int, top: float, points:
 			var across: Vector2 = d[1] - c[1]
 			var step := Transform2D(along, across, Vector2.ZERO).affine_inverse() * TO_LIGHT if absf(along.cross(across)) > 1.0 else Vector2.ZERO
 			spots[j * steps + i].append((b[3] - a[3]) * step.x + (d[3] - c[3]) * step.y)
+	layers = maxi(2, roundi(layers * thrift))
 	for layer in layers:
 		var height := top * layer / layers
 		var first := points.size()
@@ -307,5 +313,4 @@ func stack(spots: Array, rows: int, steps: int, layers: int, top: float, points:
 
 
 func _draw() -> void:
-	if mesh:
-		surface.draw_reaches(self, mesh)
+	surface.draw_reaches(self, pieces)
